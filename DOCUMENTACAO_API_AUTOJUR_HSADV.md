@@ -111,11 +111,17 @@ Resposta de importação/atualização: `ResultadoImportacaoDTO`.
 
 ---
 
-## 5. Como o Agente de Recepção usa (ligação com o n8n)
+## 5. Como o Agente de Recepção usa (ligação com o n8n) — ADR 0004
 
-- **Leitura** dos dados do AutoJur: via **espelho no Postgres** (schema `sync` → views `recepcao.v_pasta`, `v_pessoa`, `v_agenda_ocupada`…). As ferramentas `consultar_minhas_pastas` e `consultar_horarios_disponiveis` leem o banco, não a API diretamente.
-- **Escrita** no AutoJur: via esta API (`Chave-Api`), nas ferramentas `registrar_documento` (GED), `registrar_triagem`/`registrar_solicitacao` (tarefa/informação) e `pre_agendar_consulta` (tarefa/compromisso na agenda). A credencial `AutoJur` do n8n guarda a `Chave-Api`.
-- **Consultas customizadas** (`/views/consultar/{uuid}`): úteis para relatórios sob medida; dependem de uuid configurado no painel AutoJur.
+Regra de arquitetura do projeto (**ADR 0004 "Leitura pelo espelho, escrita pelo importador"**):
+
+- **Leitura**: o agente **nunca** chama a API de leitura do AutoJur. Lê só **visões e funções do esquema `recepcao`** (espelho no Supabase, alimentado pela sincronização `AJ · Orquestrador de Sincronização` no n8n Cloud). Ferramentas `consultar_minhas_pastas`, `consultar_horarios_disponiveis`, `verificar_identidade` → leem o **banco**, não esta API.
+- **Escrita**: restrita a **duas operações desta API**, com idempotência:
+  1. `POST /importador/tarefa` — criar tarefa (ex.: ao transferir/registrar).
+  2. `POST /ged` — enviar documento recebido ao GED.
+  As ferramentas `registrar_triagem`, `registrar_solicitacao`, `pre_agendar_consulta` escrevem no **banco `recepcao`** (não no AutoJur direto); a equipe confirma depois.
+- ⚠️ **Status (Etapa 5, pendente):** essa escrita no AutoJur **ainda não está wirada nos workflows da VPS**. Existe só como teste isolado (`REC · Teste · Escrita no AutoJur`, no n8n Cloud). **Ligar isso é a próxima construção** (inventário §13.3.a). A API que esta referência mapeia é exatamente o que falta conectar.
+- **Consultas customizadas** (`/views/consultar/{uuid}`): relatórios sob medida; dependem de uuid configurado no painel AutoJur (ainda não obtidos).
 
 ---
 

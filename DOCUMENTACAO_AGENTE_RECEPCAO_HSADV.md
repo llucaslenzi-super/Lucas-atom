@@ -1,8 +1,10 @@
 # HSADV — Agente de Recepção (n8n) — Log de Estrutura
 
-> Cliente **HSADV** (escritório de advocacia · `hsadv.adv.br`). Produto: **Agente de Recepção** — atendimento automatizado de clientes/leads via WhatsApp (Chatwoot), com triagem, verificação de identidade, consulta/registro em pastas (processos) do **AutoJur** e pré-agendamento de consultas na agenda do AutoJur.
+> Cliente **HSADV** = **Hostins Schramm Advogados Associados** (`hsadv.adv.br`). Curador do projeto: **Dr. Fábio Schramm**. Produto: **Agente de Recepção** — atende pelo WhatsApp oficial quem procura o escritório: acolhe, identifica o perfil (cliente, novo contato, empresa, terceiro, parte contrária), faz triagem, pré-agenda consulta, recebe documentos, registra pedidos e transfere à equipe. Não dá consultoria jurídica, não fala honorários, não promete resultado, nunca pede pagamento/PIX/senha.
 >
-> Este arquivo é um **log de análise da estrutura** da instância n8n do HSADV, levantado via REST API em 2026-11-30. Não contém segredos.
+> Este arquivo é um **log de análise da estrutura** levantado via REST API em 2026-11-30, **reconciliado com o Inventário do Projeto (documento 13, v0.1, 30/11/2026)** fornecido pelo curador. Não contém segredos.
+>
+> **Status do projeto:** 10 etapas; 1–4 concluídas; **Etapa 5 (protótipo em homologação) em andamento desde 18/11/2026**. Projeto construído pelo próprio curador com Claude (via MCP); fonte da verdade no repo GitHub (ver §2).
 
 ---
 
@@ -17,6 +19,15 @@
 | Edição | Público API ligado (`/api/v1` responde). Projects/Variables/Tags → `403` (sem licença Enterprise) ⇒ n8n **Community/Starter** |
 | Usuário | 1 — **Fábio Schramm** · `fabio@hsadv.adv.br` (dono; é o `sub` do JWT) |
 | Dev/autor dos workflows | `Fábio Schramm (via MCP)` / GitHub `fs1208` |
+
+### 1.1 As DUAS instâncias n8n do HSADV (não confundir)
+
+| Instância | Onde | Papel |
+|---|---|---|
+| **n8n próprio do agente** | **`n8n.hsadv.cloud`** (VPS Hostinger KVM2, Campinas-SP, n8n `2.45.7` fixo, Community) | Workflows `REC ·` do agente (os 21 que mapeei). É aqui que rodo via REST API. |
+| **n8n Cloud do escritório** | **`hsadv.app.n8n.cloud`** | Sincronização AutoJur→banco (`AJ · Orquestrador de Sincronização`), Vigia, painéis do Portal, utilitários de execução manual (`REC · Banco · Scripts`, `REC · Sonda · Espelho`, `REC · Teste · Escrita no AutoJur`, `REC · Diagnóstico · VPS`). **Ainda não acessado nesta sessão.** |
+
+> ⚠️ Nenhuma das duas é a instância do MCP desta sessão (essa é `atomtecnologia.app.n8n.cloud`, da ATOM/Soul). Houve inclusive um incidente em 27/11 em que o app n8n da Hostinger em `hsadv.cloud` foi confundido com a VPS — **o agente só usa `n8n.hsadv.cloud`**.
 
 > ⚠️ A **API key** é segredo e **não** está versionada neste repo. Guardar no cofre de credenciais da ATOM, não commitar.
 
@@ -37,7 +48,9 @@ Os workflows do n8n são **artefatos gerados**, não editados à mão. Todo stic
 | Item | Valor |
 |---|---|
 | Repositório fonte (GitHub) | **`fs1208/ProjetoAgenteRecepcao`** |
-| Commit fixado (spec em produção) | `e2678997acc53015e780870d8c26f8faf8fd03b1` |
+| Ramo de desenvolvimento | `claude/funny-sagan-1jz480` (120+ commits, 28/09→30/11/2026) |
+| Commit fixado (spec em produção) | `e2678997acc53015e780870d8c26f8faf8fd03b1` · impressão `47fcba60983063e3` |
+| Spec em operação | instruções **1.1**, base publicada, contratos **0.13**, parâmetros **0.34**, ficha **0.3** |
 | Como é lido | `REC · Especificação` → `GET api.github.com/repos/fs1208/ProjetoAgenteRecepcao/contents/{caminho}?ref={commit}`, confere a "impressão" (fingerprint) e só então entrega a spec ao Núcleo |
 | Geradores | `agente/n8n/montar-nucleo.js`, `montar-caixa.js`, `montar-ferramentas.js`; spec por `agente/publicacao/gerar-especificacao.js` |
 | Contrato das ferramentas | `agente/ferramentas.json` |
@@ -63,8 +76,8 @@ Chatwoot  ──webhook POST /webhook/rec-caixa-entrada──▶  REC · Entrada
                                                           └─▶ REC · Ficha · Caixa     (só se transferiu p/ humano; nota interna)
 ```
 
-- **Núcleo** = laço agêntico pela **Anthropic Messages API** (`api.anthropic.com/v1/messages`), modelo vindo da spec (`p.modelo`; visto `claude-opus-5-5` nos diagnósticos). Também há referência a **OpenAI** (`gpt-6.1-sol`).
-- **Ferramentas** reais = 7 subworkflows, chamados **só** pelo Núcleo (dispatch por `workflow_id` resolvido da spec). Em teste, ferramentas são simuladas.
+- **Núcleo** (v0.4) = laço agêntico pela **Anthropic Messages API** (`api.anthropic.com/v1/messages`), modelo da spec: **Claude Opus 5.5**, esforço médio, raciocínio adaptativo, até 16k tokens/chamada, API `2026-10-21` (ADR 0010, 26/11/2026). O `gpt-6.1-sol` da OpenAI foi o modelo do protótipo (ADR 0008) e **já foi substituído** — a credencial OpenAI está marcada para exclusão.
+- **Ferramentas** reais = **8 subworkflows** (§4), chamados **só** pelo Núcleo (dispatch por `workflow_id` resolvido da spec). Em teste, ferramentas são simuladas. O identificador do cliente nunca vem do modelo: cada ferramenta confere a autorização na sessão gravada no banco.
 - **Envio**: modos `autônomo`/`homologação` (manda como mensagem, 1 por resposta — custo WhatsApp) e `copiloto` (nota privada p/ equipe revisar). Transferência atribui a conversa à equipe e abre.
 
 ---
@@ -122,11 +135,13 @@ Chatwoot  ──webhook POST /webhook/rec-caixa-entrada──▶  REC · Entrada
 | `httpHeaderAuth` | GitHub - Especificação | `IJRUvWYnK44FYEpa` |
 | `postgres` | Postgres - Agente de Recepção | `LndNofFMfXGWchc1` |
 
-> A Public API do n8n **não lista credenciais** (apenas criação). Estes são os nomes/IDs referenciados dentro dos workflows. A credencial do AutoJur é citada nos sticky notes ("fica para o teste de escrita na pasta de teste") — provavelmente usada pelas ferramentas/sincronização; confirmar onde está configurada.
+> A Public API do n8n **não lista credenciais** (apenas criação). Estes são os nomes/IDs referenciados dentro dos workflows da VPS. A credencial OpenAI está **marcada para exclusão** (modelo trocado p/ Anthropic). A credencial **AutoJur** (`Chave-Api`) **não está na VPS ainda** — hoje é usada pelo `REC · Teste · Escrita no AutoJur` no **n8n Cloud do escritório**; precisa ser adicionada à VPS quando a escrita no AutoJur for ligada ao agente (pendência da Etapa 5, §10). O n8n Cloud também tem `Postgres - Espelho AutoJur`.
 
 ---
 
 ## 7. Modelo de dados — Postgres schema `recepcao`
+
+Banco = **espelho do AutoJur no Supabase** (PostgreSQL **17.6**, região São Paulo). O agente tem esquema próprio `recepcao`, criado/alterado só por **scripts numerados idempotentes (0001–0011)** aplicados pelo workflow `REC · Banco · Scripts` (no n8n Cloud do escritório, execução manual). As visões trazem o **mínimo** (sem nome completo, CPF, telefone, nascimento, e-mail, endereço, valor ou conteúdo de tarefa); verificação de identidade fica numa visão interna fora do alcance do modelo; dados bancários/PIX nunca são gravados.
 
 Levantado pela frequência de referência nas queries dos nós Postgres.
 
@@ -175,10 +190,22 @@ Levantado pela frequência de referência nas queries dos nós Postgres.
 
 ## 10. Pendências / a confirmar
 
-- [x] ~~Onde a credencial do AutoJur / base da API~~ → **API mapeada**: base `https://hsadv.autojur.com.br/rest`, auth header `Chave-Api`. Ver `DOCUMENTACAO_API_AUTOJUR_HSADV.md`.
-- [x] ~~API key do AutoJur~~ → **validada** (HTTP 200 em `/views/apis-disponiveis`); key guardada fora do git.
-- [ ] Acesso ao repo fonte `fs1208/ProjetoAgenteRecepcao` para ver geradores e spec (hoje não está anexado a esta sessão).
-- [ ] Guardar a API key do n8n HSADV no cofre da ATOM (não versionar).
+**Já resolvido nesta sessão**
+- [x] API AutoJur mapeada (`https://hsadv.autojur.com.br/rest`, header `Chave-Api`) e key validada (HTTP 200). Ver `DOCUMENTACAO_API_AUTOJUR_HSADV.md`.
+
+**Construção pendente da Etapa 5 (do inventário §13.3) — é o próximo trabalho**
+- [ ] **Ligar a escrita no AutoJur ao agente**: criar tarefa pelo importador (`POST /importador/tarefa`) e enviar documento recebido ao GED (`POST /ged`) — hoje só existe o teste isolado no n8n Cloud; falta wirar nas ferramentas `registrar_documento`/transferência da VPS.
+- [ ] **Degradação**: mensagem padrão + fila da equipe + alerta pelo Vigia quando modelo/banco/servidor falharem.
+- [ ] **Número de teste do WhatsApp** e o caminho real da mensagem (hoje roda na caixa de teste API do Chatwoot).
+- [ ] **Portão da Etapa 5**: bateria completa pelo workflow (com casos de sistema) + teste de carga do servidor.
+
+**Infra / acesso**
+- [ ] Acesso ao repo fonte `fs1208/ProjetoAgenteRecepcao` (ramo `claude/funny-sagan-1jz480`) — hoje não anexado a esta sessão.
+- [ ] Acesso ao n8n Cloud do escritório `hsadv.app.n8n.cloud` (sincronização/Vigia/painéis).
+- [ ] Guardar a API key do n8n HSADV e a `Chave-Api` do AutoJur no cofre da ATOM (não versionar).
+
+**Decisão do curador em aberto (inventário §13.1)**
+- [ ] Ajustes do texto de instruções 1.2 (Q-57): aprovar textos, autorizar bateria completa (~159 conversas, ~US$ 12–13,50) e ordenar publicação.
 
 ---
 
