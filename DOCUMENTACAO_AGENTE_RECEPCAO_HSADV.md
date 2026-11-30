@@ -160,7 +160,7 @@ Levantado pela frequência de referência nas queries dos nós Postgres.
 | **Anthropic** | Laço do modelo (Messages API) + redação da ficha | Núcleo, Ficha |
 | **OpenAI** | Modelo alternativo (`gpt-6.1-sol`) | Núcleo / diagnóstico |
 | **GitHub** | Lê a especificação no commit fixado | Especificação |
-| **AutoJur** | Pastas/processos, pessoas, agenda (via schema `sync` + ferramentas); pré-agendamento e registro | Ferramentas + banco |
+| **AutoJur** | Pastas/processos, pessoas, agenda. **Leitura** via schema `sync` (espelho no Postgres); **escrita** via API REST `https://hsadv.autojur.com.br/rest` (header `Chave-Api`). Ver `DOCUMENTACAO_API_AUTOJUR_HSADV.md` | Ferramentas + banco |
 
 ---
 
@@ -175,8 +175,8 @@ Levantado pela frequência de referência nas queries dos nós Postgres.
 
 ## 10. Pendências / a confirmar
 
-- [ ] Onde a **credencial do AutoJur** está configurada (e qual a base da API do AutoJur) — o diagnóstico menciona "teste de escrita na pasta de teste".
-- [ ] A **API key do AutoJur** fornecida (`d3174d1d-…`) — mapear a qual endpoint/produto do AutoJur pertence e como o schema `sync` a utiliza.
+- [x] ~~Onde a credencial do AutoJur / base da API~~ → **API mapeada**: base `https://hsadv.autojur.com.br/rest`, auth header `Chave-Api`. Ver `DOCUMENTACAO_API_AUTOJUR_HSADV.md`.
+- [x] ~~API key do AutoJur~~ → **validada** (HTTP 200 em `/views/apis-disponiveis`); key guardada fora do git.
 - [ ] Acesso ao repo fonte `fs1208/ProjetoAgenteRecepcao` para ver geradores e spec (hoje não está anexado a esta sessão).
 - [ ] Guardar a API key do n8n HSADV no cofre da ATOM (não versionar).
 
