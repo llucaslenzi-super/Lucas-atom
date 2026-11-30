@@ -1,0 +1,98 @@
+{
+  "id": "juH8jIZqWVIG9zGR",
+  "name": "REC · Teste · Limpeza",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-11-19T00:16:28.657Z",
+  "updatedAt": "2026-11-19T00:16:28.657Z",
+  "isArchived": false,
+  "versionId": "d273c258-998e-4dbb-816a-4e7087692021",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "f17ed800-3dfb-4e5d-9457-243d16aa90fa",
+      "name": "Executar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "64512102-0272-4bfa-90d8-b457b10041b4",
+      "name": "Encerrar as conversas de teste",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Conversas de teste: as do REC · Teste · Conversa, cujo identificador começa por teste-.\nwith s as (\n  select id from recepcao.sessao where conversa_externa like 'teste-%'\n), p as (\n  update recepcao.pre_agendamento set situacao = 'cancelado', atualizada_em = now()\n   where sessao_id in (select id from s) and situacao in ('pendente_confirmacao', 'confirmado')\n  returning 1\n), e as (\n  update recepcao.sessao set encerrada_em = now(), atualizada_em = now(), trava_ate = null, trava_execucao = null\n   where id in (select id from s) and encerrada_em is null\n  returning 1\n)\nselect (select count(*) from s) as sessoes_de_teste,\n       (select count(*) from p) as pre_agendamentos_cancelados,\n       (select count(*) from e) as sessoes_encerradas;",
+        "options": {
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "e88473fb-7510-466a-bba1-6c9b9592db92",
+      "name": "Sticky Note c745da23",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Teste · Limpeza\n\nUtilitário de teste do agente (agente/n8n/README.md): encerra as sessões das conversas de teste, de identificador teste-, e cancela os pré-agendamentos delas, para que não ocupem a agenda. Devolve só contagens. Só execução manual; fica despublicado.",
+        "color": 5,
+        "width": 400,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Executar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Encerrar as conversas de teste",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "juH8jIZqWVIG9zGR",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-19T00:16:28.659Z",
+      "updatedAt": "2026-11-19T00:16:28.659Z"
+    }
+  ],
+  "activeVersion": null
+}

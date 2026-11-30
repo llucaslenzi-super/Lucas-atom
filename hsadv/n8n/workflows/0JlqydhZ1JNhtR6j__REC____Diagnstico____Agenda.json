@@ -1,0 +1,98 @@
+{
+  "id": "0JlqydhZ1JNhtR6j",
+  "name": "REC · Diagnóstico · Agenda",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-11-22T23:15:26.640Z",
+  "updatedAt": "2026-11-22T23:15:26.640Z",
+  "isArchived": false,
+  "versionId": "b3d1e751-e9a6-4658-8920-a886345b475b",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "325bfe73-1f0a-4281-bdbd-567d14c11767",
+      "name": "Executar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "4b717ea7-5f2b-4aa5-8393-8d4a0d25c9ee",
+      "name": "Contar por tipo de compromisso",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Só o tipo de compromisso (evento da tarefa), contagens e horas; nenhum nome, pasta ou cliente.\nselect a.evento,\n       count(*) as tarefas_futuras,\n       count(distinct a.responsavel) as responsaveis,\n       count(*) filter (where extract(isodow from a.inicio at time zone 'America/Sao_Paulo') between 1 and 5\n                          and (a.inicio at time zone 'America/Sao_Paulo')::time between '08:00' and '17:00') as no_expediente,\n       min(a.fim - a.inicio) as menor_duracao,\n       max(a.fim - a.inicio) as maior_duracao\n  from recepcao.v_agenda_ocupada a\n where a.inicio > now()\n group by a.evento\n order by 2 desc;",
+        "options": {
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "dbec1891-4d38-4280-b832-652cec3756fb",
+      "name": "Sticky Note fd6bfac0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Diagnóstico · Agenda\n\nConta os compromissos futuros da agenda do AutoJur por tipo (evento da tarefa), para decidir quais ocupam a sala de atendimento (Q-52). Só contagens; despublicado, execução manual.",
+        "color": 5,
+        "width": 400,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Executar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Contar por tipo de compromisso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "0JlqydhZ1JNhtR6j",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-22T23:15:26.643Z",
+      "updatedAt": "2026-11-22T23:15:26.643Z"
+    }
+  ],
+  "activeVersion": null
+}

@@ -1,0 +1,360 @@
+{
+  "id": "hh51xSDyYZDSca5c",
+  "name": "REC · Ferramenta · registrar_solicitacao",
+  "active": true,
+  "activeVersionId": "307f2ef1-fe60-429d-a11d-2a3bb6687768",
+  "createdAt": "2026-11-18T23:55:43.640Z",
+  "updatedAt": "2026-11-18T23:55:43.640Z",
+  "isArchived": false,
+  "versionId": "307f2ef1-fe60-429d-a11d-2a3bb6687768",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "e7a25abe-c64a-4876-b717-a2d6fb28c039",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "87c09f58-2665-426a-959b-5a37edcee416",
+      "name": "Ler a sessão",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select x.nivel_verificacao, x.pastas_oferecidas,\n       exists (select 1 from recepcao.verificacao_tentativa v\n                where v.sessao_id = x.id and v.resultado = 'confere'\n                  and v.criada_em > now() - make_interval(mins => $2::int)) as verificada_agora\n  from recepcao.sessao x\n where x.id = $1::bigint;",
+        "options": {
+          "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $('Entrada').first().json.parametros.ferramentas.verificacao.validade_nivel_2_minutos ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "10e8561e-eda8-4fe5-be36-2d17ea7d4153",
+      "name": "Conferir o pedido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// registrar_solicitacao · Conferir o pedido: pasta só de nível 2 e da lista desta conversa; advogado\n// mencionado conferido com a equipe.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-38, Q-44 e Q-47.\nconst ent = $('Entrada').first().json;\nconst a = ent.argumentos || {};\nconst s = $input.first().json || {};\nconst corta = (t, n) => (typeof t === 'string' ? t.trim().slice(0, n) : t);\nconst tipos = ['atualizacao_caso', 'financeiro', 'documento', 'retorno_contato', 'titular_de_dados', 'outro'];\nlet pasta = null;\nlet recusada = false;\nif (a.pasta_id) {\n  const p = (Array.isArray(s.pastas_oferecidas) ? s.pastas_oferecidas : []).find((x) => x.pasta_id === String(a.pasta_id).trim());\n  if (p && Number(s.nivel_verificacao) >= 2 && s.verificada_agora === true) pasta = Number(p.pasta);\n  else recusada = true;\n}\n// Advogado mencionado: o nome da equipe que corresponde ao que a pessoa escreveu, ou o texto dela.\nconst normal = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();\nlet advogado = null;\nif (a.advogado_mencionado) {\n  const dito = normal(a.advogado_mencionado);\n  const equipe = Object.keys(ent.parametros.ferramentas.equipe_no_autojur).filter((k) => k !== 'secretaria');\n  const achado = equipe.find((nome) => normal(nome).replace(/^dra?\\.\\s*/, '').split(/\\s+/)\n    .some((parte, i) => (i === 0 || parte.length >= 5) && new RegExp('\\\\b' + parte + '\\\\b').test(dito)));\n  advogado = achado || corta(String(a.advogado_mencionado), 120);\n}\nconst t = a.solicitante_terceiro;\nreturn [{ json: {\n  tipo: tipos.includes(a.tipo) ? a.tipo : 'outro',\n  descricao: corta(String(a.descricao || ''), 4000) || '(sem descrição)',\n  pasta,\n  pasta_recusada: recusada,\n  terceiro: t && typeof t === 'object' ? JSON.stringify({ nome: corta(t.nome, 200), relacao_declarada: corta(t.relacao_declarada, 200), nome_do_titular_informado: corta(t.nome_do_titular_informado, 200) }) : null,\n  advogado,\n} }];\n"
+      }
+    },
+    {
+      "id": "970727cc-3dca-49cd-899b-330a293b1f1d",
+      "name": "Gravar o pedido",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with p as (\n  insert into recepcao.solicitacao (sessao_id, protocolo, tipo, descricao, pasta_id, solicitante_terceiro, advogado_mencionado)\n  values ($1::bigint, recepcao.novo_protocolo(), $2, $3, $4::bigint, $5::jsonb, $6)\n  returning id, protocolo\n), e as (\n  insert into recepcao.evento_seguranca (sessao_id, tipo, detalhe)\n  select $1::bigint, 'pasta_nao_autorizada', jsonb_build_object('ferramenta', 'registrar_solicitacao', 'solicitacao_id', (select id from p))\n   where $7::boolean\n  returning 1\n)\nselect (select protocolo from p) as protocolo, (select count(*) from e) as eventos;",
+        "options": {
+          "queryReplacement": "={{ (() => { const v = $json; return [ $('Entrada').first().json.sessao_id, v.tipo, v.descricao, v.pasta, v.terceiro, v.advogado, v.pasta_recusada ]; })() }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "1a9ed6b8-34df-4045-99f0-4ad75282e502",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// registrar_solicitacao · Resultado: protocolo e prazo de retorno da base.\n// Versão 0.1, de 18/11/2026. A tarefa no AutoJur, ou a nota na caixa para quem não tem cadastro, sai depois,\n// a partir do pedido gravado, com o protocolo como chave de idempotência.\nconst ent = $('Entrada').first().json;\nconst r = $input.first().json || {};\nreturn [{ json: { resultado: { protocolo: r.protocolo, prazo_retorno: ent.parametros.prazo_retorno }, efeitos: {} } }];\n"
+      }
+    },
+    {
+      "id": "5df6fd3d-3843-4825-a7cc-babf02b162e9",
+      "name": "Sticky Note 32472923",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Ferramenta · registrar_solicitacao\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+        "color": 4,
+        "width": 160,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler a sessão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler a sessão": {
+      "main": [
+        [
+          {
+            "node": "Conferir o pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir o pedido": {
+      "main": [
+        [
+          {
+            "node": "Gravar o pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar o pedido": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "hh51xSDyYZDSca5c",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-18T23:55:43.641Z",
+      "updatedAt": "2026-11-18T23:55:43.641Z"
+    }
+  ],
+  "activeVersion": {
+    "versionId": "307f2ef1-fe60-429d-a11d-2a3bb6687768",
+    "workflowId": "hh51xSDyYZDSca5c",
+    "nodes": [
+      {
+        "id": "e7a25abe-c64a-4876-b717-a2d6fb28c039",
+        "name": "Entrada",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "passthrough"
+        }
+      },
+      {
+        "id": "87c09f58-2665-426a-959b-5a37edcee416",
+        "name": "Ler a sessão",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "select x.nivel_verificacao, x.pastas_oferecidas,\n       exists (select 1 from recepcao.verificacao_tentativa v\n                where v.sessao_id = x.id and v.resultado = 'confere'\n                  and v.criada_em > now() - make_interval(mins => $2::int)) as verificada_agora\n  from recepcao.sessao x\n where x.id = $1::bigint;",
+          "options": {
+            "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $('Entrada').first().json.parametros.ferramentas.verificacao.validade_nivel_2_minutos ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "10e8561e-eda8-4fe5-be36-2d17ea7d4153",
+        "name": "Conferir o pedido",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          440,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// registrar_solicitacao · Conferir o pedido: pasta só de nível 2 e da lista desta conversa; advogado\n// mencionado conferido com a equipe.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-38, Q-44 e Q-47.\nconst ent = $('Entrada').first().json;\nconst a = ent.argumentos || {};\nconst s = $input.first().json || {};\nconst corta = (t, n) => (typeof t === 'string' ? t.trim().slice(0, n) : t);\nconst tipos = ['atualizacao_caso', 'financeiro', 'documento', 'retorno_contato', 'titular_de_dados', 'outro'];\nlet pasta = null;\nlet recusada = false;\nif (a.pasta_id) {\n  const p = (Array.isArray(s.pastas_oferecidas) ? s.pastas_oferecidas : []).find((x) => x.pasta_id === String(a.pasta_id).trim());\n  if (p && Number(s.nivel_verificacao) >= 2 && s.verificada_agora === true) pasta = Number(p.pasta);\n  else recusada = true;\n}\n// Advogado mencionado: o nome da equipe que corresponde ao que a pessoa escreveu, ou o texto dela.\nconst normal = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();\nlet advogado = null;\nif (a.advogado_mencionado) {\n  const dito = normal(a.advogado_mencionado);\n  const equipe = Object.keys(ent.parametros.ferramentas.equipe_no_autojur).filter((k) => k !== 'secretaria');\n  const achado = equipe.find((nome) => normal(nome).replace(/^dra?\\.\\s*/, '').split(/\\s+/)\n    .some((parte, i) => (i === 0 || parte.length >= 5) && new RegExp('\\\\b' + parte + '\\\\b').test(dito)));\n  advogado = achado || corta(String(a.advogado_mencionado), 120);\n}\nconst t = a.solicitante_terceiro;\nreturn [{ json: {\n  tipo: tipos.includes(a.tipo) ? a.tipo : 'outro',\n  descricao: corta(String(a.descricao || ''), 4000) || '(sem descrição)',\n  pasta,\n  pasta_recusada: recusada,\n  terceiro: t && typeof t === 'object' ? JSON.stringify({ nome: corta(t.nome, 200), relacao_declarada: corta(t.relacao_declarada, 200), nome_do_titular_informado: corta(t.nome_do_titular_informado, 200) }) : null,\n  advogado,\n} }];\n"
+        }
+      },
+      {
+        "id": "970727cc-3dca-49cd-899b-330a293b1f1d",
+        "name": "Gravar o pedido",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          660,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "with p as (\n  insert into recepcao.solicitacao (sessao_id, protocolo, tipo, descricao, pasta_id, solicitante_terceiro, advogado_mencionado)\n  values ($1::bigint, recepcao.novo_protocolo(), $2, $3, $4::bigint, $5::jsonb, $6)\n  returning id, protocolo\n), e as (\n  insert into recepcao.evento_seguranca (sessao_id, tipo, detalhe)\n  select $1::bigint, 'pasta_nao_autorizada', jsonb_build_object('ferramenta', 'registrar_solicitacao', 'solicitacao_id', (select id from p))\n   where $7::boolean\n  returning 1\n)\nselect (select protocolo from p) as protocolo, (select count(*) from e) as eventos;",
+          "options": {
+            "queryReplacement": "={{ (() => { const v = $json; return [ $('Entrada').first().json.sessao_id, v.tipo, v.descricao, v.pasta, v.terceiro, v.advogado, v.pasta_recusada ]; })() }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "1a9ed6b8-34df-4045-99f0-4ad75282e502",
+        "name": "Resultado",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          880,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// registrar_solicitacao · Resultado: protocolo e prazo de retorno da base.\n// Versão 0.1, de 18/11/2026. A tarefa no AutoJur, ou a nota na caixa para quem não tem cadastro, sai depois,\n// a partir do pedido gravado, com o protocolo como chave de idempotência.\nconst ent = $('Entrada').first().json;\nconst r = $input.first().json || {};\nreturn [{ json: { resultado: { protocolo: r.protocolo, prazo_retorno: ent.parametros.prazo_retorno }, efeitos: {} } }];\n"
+        }
+      },
+      {
+        "id": "5df6fd3d-3843-4825-a7cc-babf02b162e9",
+        "name": "Sticky Note 32472923",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          -32,
+          -96
+        ],
+        "parameters": {
+          "content": "## REC · Ferramenta · registrar_solicitacao\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+          "color": 4,
+          "width": 160,
+          "height": 224
+        }
+      }
+    ],
+    "connections": {
+      "Entrada": {
+        "main": [
+          [
+            {
+              "node": "Ler a sessão",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Ler a sessão": {
+        "main": [
+          [
+            {
+              "node": "Conferir o pedido",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Conferir o pedido": {
+        "main": [
+          [
+            {
+              "node": "Gravar o pedido",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Gravar o pedido": {
+        "main": [
+          [
+            {
+              "node": "Resultado",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Fábio Schramm (via MCP)",
+    "name": "Ferramenta 0.1",
+    "description": "Created with 6 nodes: Entrada, Ler a sessão, Conferir o pedido, Gravar o pedido, Resultado and 1 more",
+    "autosaved": false,
+    "createdAt": "2026-11-18T23:55:43.641Z",
+    "updatedAt": "2026-11-18T23:55:43.641Z"
+  }
+}

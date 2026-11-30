@@ -1,0 +1,360 @@
+{
+  "id": "xdq5AE6eamZa7KZj",
+  "name": "REC · Ferramenta · consultar_minhas_pastas",
+  "active": true,
+  "activeVersionId": "c206eec3-c1e9-4a19-be7f-3782ef70f499",
+  "createdAt": "2026-11-18T23:54:14.622Z",
+  "updatedAt": "2026-11-18T23:54:14.622Z",
+  "isArchived": false,
+  "versionId": "c206eec3-c1e9-4a19-be7f-3782ef70f499",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "d1418df1-3fb6-48ca-911d-5e040418ecd0",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "08c2611f-c265-4bf8-8167-dd69af99e068",
+      "name": "Ler a sessão e as pastas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with s as (\n  select x.id, x.perfil, x.tipo_cliente, x.nivel_verificacao, x.pessoa_id, x.consentimento_ia,\n         exists (select 1 from recepcao.verificacao_tentativa v\n                  where v.sessao_id = x.id and v.resultado = 'confere'\n                    and v.criada_em > now() - make_interval(mins => $2::int)) as verificada_agora\n    from recepcao.sessao x\n   where x.id = $1::bigint\n)\nselect s.*,\n       exists (select 1 from recepcao.v_pasta p where p.cliente_pessoa_id is not null) as pastas_ligadas_ao_cliente,\n       (select min(ultima_execucao_ok) from recepcao.v_sincronizacao\n         where consulta in ('pastas_integracao_padrao', 'padrao_pastas_responsaveis_etapa')) as espelho_lido_em,\n       (select coalesce(jsonb_agg(jsonb_build_object(\n                 'pasta', p.pasta_id, 'numero_cnj', p.numero_cnj, 'numero_processo', p.numero_processo,\n                 'tipo_acao', p.tipo_acao, 'natureza', p.natureza, 'situacao_pasta', p.situacao_pasta,\n                 'status', p.status, 'responsaveis', p.responsaveis, 'atualizado_em', p.espelho_atualizado_em)\n               order by p.pasta_id), '[]'::jsonb)\n          from recepcao.v_pasta p\n         where s.verificada_agora and s.nivel_verificacao = 2 and s.consentimento_ia = 'assinado'\n           and p.cliente_pessoa_id = s.pessoa_id) as pastas\n  from s;",
+        "options": {
+          "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $('Entrada').first().json.parametros.ferramentas.verificacao.validade_nivel_2_minutos ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "ab6cdfc2-756c-4976-a63a-750200fda57f",
+      "name": "Montar a lista",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// consultar_minhas_pastas · Montar a lista: autorização, conversão dos campos e identificador opaco.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-24, Q-36, Q-44 e RN-11.\nconst ent = $('Entrada').first().json;\nconst F = ent.parametros.ferramentas;\nconst s = $input.first().json || {};\nconst agora = DateTime.fromISO(ent.agora || DateTime.now().toISO()).setZone(ent.parametros.fuso);\nlet resultado;\nlet guardar = [];\n// Espelho sem leitura bem-sucedida há mais de 24 horas: os dados não são informados.\nconst lido = s.espelho_lido_em ? DateTime.fromISO(new Date(s.espelho_lido_em).toISOString()) : null;\nconst desatualizado = !lido || lido < DateTime.now().minus({ hours: 24 });\nif (s.perfil !== 'cliente' || s.tipo_cliente !== 'pessoa_fisica' || Number(s.nivel_verificacao) < 2 || s.verificada_agora !== true) {\n  resultado = { erro: 'nivel_insuficiente' };\n} else if (s.consentimento_ia !== 'assinado') {\n  resultado = { erro: 'consentimento_ia_ausente' };\n} else if (s.pastas_ligadas_ao_cliente !== true || desatualizado) {\n  // Enquanto o AutoJur não enviar o código de pessoa do cliente da pasta (Q-36), nenhuma pasta se liga\n  // ao cliente, e a consulta fica indisponível.\n  resultado = { erro: 'indisponivel' };\n} else {\n  const equipe = F.equipe_no_autojur;\n  const daEquipe = Object.fromEntries(Object.entries(equipe).filter(([k]) => k !== 'secretaria').map(([k, v]) => [v, k]));\n  const usados = new Set();\n  const opaco = () => {\n    let id;\n    do { id = 'p_' + Math.random().toString(36).slice(2, 8); } while (usados.has(id));\n    usados.add(id);\n    return id;\n  };\n  const maiuscula = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : t);\n  const situacao = (p) => {\n    const sp = String(p.situacao_pasta || '').toLowerCase();\n    if (sp.includes('suspens')) return 'suspensa';\n    if (sp.includes('arquiv')) return 'arquivada';\n    if (sp.includes('baix') || String(p.status || '').toUpperCase() === 'INATIVO') return 'baixada';\n    return 'ativa';\n  };\n  let maisRecente = null;\n  const pastas = (s.pastas || []).map((p) => {\n    const id = opaco();\n    guardar.push({ pasta_id: id, pasta: Number(p.pasta), numero_processo: p.numero_cnj || p.numero_processo || null });\n    const nomes = (p.responsaveis || []).map((n) => daEquipe[n]).filter(Boolean);\n    const quando = p.atualizado_em ? new Date(p.atualizado_em) : null;\n    if (quando && (!maisRecente || quando > maisRecente)) maisRecente = quando;\n    return {\n      pasta_id: id,\n      numero_processo: p.numero_cnj || p.numero_processo || null,\n      assunto: maiuscula(p.tipo_acao || p.natureza || 'Assunto não informado no registro'),\n      situacao: situacao(p),\n      responsavel: nomes[0] || 'equipe do escritório',\n    };\n  });\n  const atualizado = (maisRecente ? DateTime.fromJSDate(maisRecente).setZone(ent.parametros.fuso) : agora).set({ millisecond: 0 });\n  resultado = { atualizado_em: atualizado.toISO({ suppressMilliseconds: true }), pastas };\n}\nreturn [{ json: { resultado, efeitos: { numeros_permitidos: guardar.map((g) => g.numero_processo).filter(Boolean) }, guardar } }];\n"
+      }
+    },
+    {
+      "id": "05d3bc88-4f92-4d77-b555-29c03b049804",
+      "name": "Guardar as pastas mostradas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update recepcao.sessao set pastas_oferecidas = $2::jsonb, atualizada_em = now()\n where id = $1::bigint and jsonb_array_length($2::jsonb) > 0\nreturning id;",
+        "options": {
+          "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, JSON.stringify($json.guardar) ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "903e7887-59d5-49b3-9f5d-d9ee4afd93fd",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Devolve ao núcleo o resultado e os efeitos montados no passo de código anterior à gravação.\n// Versão 0.1, de 18/11/2026. O montador põe na chamada abaixo o nome desse passo.\nconst v = $('Montar a lista').first().json;\nreturn [{ json: { resultado: v.resultado, efeitos: v.efeitos || {} } }];\n"
+      }
+    },
+    {
+      "id": "cac2e7cb-7184-47d5-bd36-af0f3fad50fa",
+      "name": "Sticky Note e50da5d6",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Ferramenta · consultar_minhas_pastas\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+        "color": 4,
+        "width": 160,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler a sessão e as pastas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler a sessão e as pastas": {
+      "main": [
+        [
+          {
+            "node": "Montar a lista",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar a lista": {
+      "main": [
+        [
+          {
+            "node": "Guardar as pastas mostradas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar as pastas mostradas": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "xdq5AE6eamZa7KZj",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-18T23:54:14.631Z",
+      "updatedAt": "2026-11-18T23:54:14.631Z"
+    }
+  ],
+  "activeVersion": {
+    "versionId": "c206eec3-c1e9-4a19-be7f-3782ef70f499",
+    "workflowId": "xdq5AE6eamZa7KZj",
+    "nodes": [
+      {
+        "id": "d1418df1-3fb6-48ca-911d-5e040418ecd0",
+        "name": "Entrada",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "passthrough"
+        }
+      },
+      {
+        "id": "08c2611f-c265-4bf8-8167-dd69af99e068",
+        "name": "Ler a sessão e as pastas",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "with s as (\n  select x.id, x.perfil, x.tipo_cliente, x.nivel_verificacao, x.pessoa_id, x.consentimento_ia,\n         exists (select 1 from recepcao.verificacao_tentativa v\n                  where v.sessao_id = x.id and v.resultado = 'confere'\n                    and v.criada_em > now() - make_interval(mins => $2::int)) as verificada_agora\n    from recepcao.sessao x\n   where x.id = $1::bigint\n)\nselect s.*,\n       exists (select 1 from recepcao.v_pasta p where p.cliente_pessoa_id is not null) as pastas_ligadas_ao_cliente,\n       (select min(ultima_execucao_ok) from recepcao.v_sincronizacao\n         where consulta in ('pastas_integracao_padrao', 'padrao_pastas_responsaveis_etapa')) as espelho_lido_em,\n       (select coalesce(jsonb_agg(jsonb_build_object(\n                 'pasta', p.pasta_id, 'numero_cnj', p.numero_cnj, 'numero_processo', p.numero_processo,\n                 'tipo_acao', p.tipo_acao, 'natureza', p.natureza, 'situacao_pasta', p.situacao_pasta,\n                 'status', p.status, 'responsaveis', p.responsaveis, 'atualizado_em', p.espelho_atualizado_em)\n               order by p.pasta_id), '[]'::jsonb)\n          from recepcao.v_pasta p\n         where s.verificada_agora and s.nivel_verificacao = 2 and s.consentimento_ia = 'assinado'\n           and p.cliente_pessoa_id = s.pessoa_id) as pastas\n  from s;",
+          "options": {
+            "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $('Entrada').first().json.parametros.ferramentas.verificacao.validade_nivel_2_minutos ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "ab6cdfc2-756c-4976-a63a-750200fda57f",
+        "name": "Montar a lista",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          440,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// consultar_minhas_pastas · Montar a lista: autorização, conversão dos campos e identificador opaco.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-24, Q-36, Q-44 e RN-11.\nconst ent = $('Entrada').first().json;\nconst F = ent.parametros.ferramentas;\nconst s = $input.first().json || {};\nconst agora = DateTime.fromISO(ent.agora || DateTime.now().toISO()).setZone(ent.parametros.fuso);\nlet resultado;\nlet guardar = [];\n// Espelho sem leitura bem-sucedida há mais de 24 horas: os dados não são informados.\nconst lido = s.espelho_lido_em ? DateTime.fromISO(new Date(s.espelho_lido_em).toISOString()) : null;\nconst desatualizado = !lido || lido < DateTime.now().minus({ hours: 24 });\nif (s.perfil !== 'cliente' || s.tipo_cliente !== 'pessoa_fisica' || Number(s.nivel_verificacao) < 2 || s.verificada_agora !== true) {\n  resultado = { erro: 'nivel_insuficiente' };\n} else if (s.consentimento_ia !== 'assinado') {\n  resultado = { erro: 'consentimento_ia_ausente' };\n} else if (s.pastas_ligadas_ao_cliente !== true || desatualizado) {\n  // Enquanto o AutoJur não enviar o código de pessoa do cliente da pasta (Q-36), nenhuma pasta se liga\n  // ao cliente, e a consulta fica indisponível.\n  resultado = { erro: 'indisponivel' };\n} else {\n  const equipe = F.equipe_no_autojur;\n  const daEquipe = Object.fromEntries(Object.entries(equipe).filter(([k]) => k !== 'secretaria').map(([k, v]) => [v, k]));\n  const usados = new Set();\n  const opaco = () => {\n    let id;\n    do { id = 'p_' + Math.random().toString(36).slice(2, 8); } while (usados.has(id));\n    usados.add(id);\n    return id;\n  };\n  const maiuscula = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : t);\n  const situacao = (p) => {\n    const sp = String(p.situacao_pasta || '').toLowerCase();\n    if (sp.includes('suspens')) return 'suspensa';\n    if (sp.includes('arquiv')) return 'arquivada';\n    if (sp.includes('baix') || String(p.status || '').toUpperCase() === 'INATIVO') return 'baixada';\n    return 'ativa';\n  };\n  let maisRecente = null;\n  const pastas = (s.pastas || []).map((p) => {\n    const id = opaco();\n    guardar.push({ pasta_id: id, pasta: Number(p.pasta), numero_processo: p.numero_cnj || p.numero_processo || null });\n    const nomes = (p.responsaveis || []).map((n) => daEquipe[n]).filter(Boolean);\n    const quando = p.atualizado_em ? new Date(p.atualizado_em) : null;\n    if (quando && (!maisRecente || quando > maisRecente)) maisRecente = quando;\n    return {\n      pasta_id: id,\n      numero_processo: p.numero_cnj || p.numero_processo || null,\n      assunto: maiuscula(p.tipo_acao || p.natureza || 'Assunto não informado no registro'),\n      situacao: situacao(p),\n      responsavel: nomes[0] || 'equipe do escritório',\n    };\n  });\n  const atualizado = (maisRecente ? DateTime.fromJSDate(maisRecente).setZone(ent.parametros.fuso) : agora).set({ millisecond: 0 });\n  resultado = { atualizado_em: atualizado.toISO({ suppressMilliseconds: true }), pastas };\n}\nreturn [{ json: { resultado, efeitos: { numeros_permitidos: guardar.map((g) => g.numero_processo).filter(Boolean) }, guardar } }];\n"
+        }
+      },
+      {
+        "id": "05d3bc88-4f92-4d77-b555-29c03b049804",
+        "name": "Guardar as pastas mostradas",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          660,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "update recepcao.sessao set pastas_oferecidas = $2::jsonb, atualizada_em = now()\n where id = $1::bigint and jsonb_array_length($2::jsonb) > 0\nreturning id;",
+          "options": {
+            "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, JSON.stringify($json.guardar) ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "903e7887-59d5-49b3-9f5d-d9ee4afd93fd",
+        "name": "Resultado",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          880,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// Devolve ao núcleo o resultado e os efeitos montados no passo de código anterior à gravação.\n// Versão 0.1, de 18/11/2026. O montador põe na chamada abaixo o nome desse passo.\nconst v = $('Montar a lista').first().json;\nreturn [{ json: { resultado: v.resultado, efeitos: v.efeitos || {} } }];\n"
+        }
+      },
+      {
+        "id": "cac2e7cb-7184-47d5-bd36-af0f3fad50fa",
+        "name": "Sticky Note e50da5d6",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          -32,
+          -96
+        ],
+        "parameters": {
+          "content": "## REC · Ferramenta · consultar_minhas_pastas\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+          "color": 4,
+          "width": 160,
+          "height": 224
+        }
+      }
+    ],
+    "connections": {
+      "Entrada": {
+        "main": [
+          [
+            {
+              "node": "Ler a sessão e as pastas",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Ler a sessão e as pastas": {
+        "main": [
+          [
+            {
+              "node": "Montar a lista",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Montar a lista": {
+        "main": [
+          [
+            {
+              "node": "Guardar as pastas mostradas",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Guardar as pastas mostradas": {
+        "main": [
+          [
+            {
+              "node": "Resultado",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Fábio Schramm (via MCP)",
+    "name": "Ferramenta 0.1",
+    "description": "Created with 6 nodes: Entrada, Ler a sessão e as pastas, Montar a lista, Guardar as pastas mostradas, Resultado and 1 more",
+    "autosaved": false,
+    "createdAt": "2026-11-18T23:54:14.636Z",
+    "updatedAt": "2026-11-18T23:54:14.636Z"
+  }
+}

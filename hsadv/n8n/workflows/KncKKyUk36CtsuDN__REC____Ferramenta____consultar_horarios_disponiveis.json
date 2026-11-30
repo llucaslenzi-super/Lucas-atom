@@ -1,0 +1,360 @@
+{
+  "id": "KncKKyUk36CtsuDN",
+  "name": "REC · Ferramenta · consultar_horarios_disponiveis",
+  "active": true,
+  "activeVersionId": "d4e27e79-58f4-4126-93bd-dc793f549a22",
+  "createdAt": "2026-11-18T23:54:52.443Z",
+  "updatedAt": "2026-11-23T10:12:45.197Z",
+  "isArchived": false,
+  "versionId": "d4e27e79-58f4-4126-93bd-dc793f549a22",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "92eae4b3-4848-44d9-bb92-f333140cb6a5",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "9783a9a1-5d19-4832-965a-f175513b04c6",
+      "name": "Ler a sessão e a agenda",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "connectionTimeout": 20,
+          "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $('Entrada').first().json.parametros.ferramentas.oferta.horizonte_dias + 7 ] }}"
+        },
+        "query": "select s.horarios_oferecidos,\n       (select t.dados -> 'empresa' from recepcao.triagem t where t.sessao_id = s.id order by t.id desc limit 1) as empresa_da_triagem,\n       (select count(*) from recepcao.triagem t where t.sessao_id = s.id) as triagens,\n       (select coalesce(jsonb_agg(jsonb_build_object('responsavel', a.responsavel, 'evento', a.evento, 'inicio', a.inicio, 'fim', a.fim)), '[]'::jsonb)\n          from recepcao.v_agenda_ocupada a\n         where a.inicio < now() + make_interval(days => $2::int) and a.fim > now()) as ocupados,\n       (select coalesce(jsonb_agg(jsonb_build_object('responsavel', p.responsavel, 'modalidade', p.modalidade, 'inicio', p.inicio, 'fim', p.fim)), '[]'::jsonb)\n          from recepcao.pre_agendamento p\n         where p.situacao in ('pendente_confirmacao', 'confirmado') and p.fim > now()) as reservados\n  from recepcao.sessao s\n where s.id = $1::bigint;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "c2347776-757d-47a4-97ec-3f7e6eb798d8",
+      "name": "Calcular os horários",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Calendário do escritório para as ferramentas: dias úteis, turnos, feriados e recesso.\n// Versão 0.1, de 18/11/2026. Mesma regra do nó Preparar do núcleo (horário semanal, feriados fixos e do ano\n// e recesso, da especificação); o montador põe este código antes do passo que o usa.\nfunction calendario(P) {\n  const DIAS = ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo'];\n  const fechado = (d) => {\n    const md = d.toFormat('MM-dd');\n    if (P.feriados_fixos.includes(md) || P.feriados_do_ano.includes(d.toISODate())) return true;\n    const { inicio, fim } = P.recesso;\n    return inicio > fim ? (md >= inicio || md <= fim) : (md >= inicio && md <= fim);\n  };\n  const intervalos = (d) => (fechado(d) ? [] : P.horario_semanal[DIAS[d.weekday - 1]] || []);\n  const util = (d) => intervalos(d).length > 0;\n  const nomeDoDia = (d) => DIAS[d.weekday - 1];\n  const ordemUtilNoMes = (d) => {\n    let n = 0;\n    for (let x = d.startOf('month'); x <= d; x = x.plus({ days: 1 })) if (util(x)) n += 1;\n    return n;\n  };\n  const ultimaSegundaUtil = (d) => {\n    if (d.weekday !== 1 || !util(d)) return false;\n    for (let x = d.plus({ days: 7 }); x.month === d.month; x = x.plus({ days: 7 })) if (util(x)) return false;\n    return true;\n  };\n  const as = (d, hhmm) => {\n    const [h, m] = hhmm.split(':').map(Number);\n    return d.set({ hour: h, minute: m, second: 0, millisecond: 0 });\n  };\n  return { DIAS, fechado, intervalos, util, nomeDoDia, ordemUtilNoMes, ultimaSegundaUtil, as };\n}\n\n// ---- fim de agente/n8n/ferramentas/calendario.js ----\n\n// consultar_horarios_disponiveis · Calcular os horários: pré-disponibilidade do advogado da área, menos a\n// agenda do AutoJur e os pré-agendamentos ativos.\n// Versão 0.2, de 23/11/2026: modalidade pelos dias de cada advogado e sala única para o presencial (Q-52); sem\n// preferência, presencial quando o advogado atende presencialmente no dia e a sala está livre, e videoconferência\n// nos demais casos em que ele atende assim.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-26, Q-33, Q-35, Q-39, Q-42 e Q-47;\n// oferta de horários no bloco agenda.oferta_de_horarios dos parâmetros de operação (Q-52).\nconst ent = $('Entrada').first().json;\nconst a = ent.argumentos || {};\nconst P = ent.parametros;\nconst F = P.ferramentas;\nconst O = F.oferta;\nconst s = $input.first().json || {};\nconst cal = calendario(P);\nconst agora = ent.agora ? DateTime.fromISO(ent.agora, { zone: P.fuso }) : DateTime.now().setZone(P.fuso);\nconst iso = (v) => DateTime.fromJSDate(new Date(v)).setZone(P.fuso);\n\n// Advogado: o pedido pela pessoa ou o da área; no cível, pela triagem da sessão, e não pelo modelo.\nconst area = F.areas.find((x) => x.codigo === a.area_provavel);\nlet advogado = null;\nif (a.advogado_pedido) {\n  advogado = a.advogado_pedido;\n} else if (area && !area.avaliacao_previa) {\n  if (area.divisao) {\n    if (Number(s.triagens) > 0) {\n      const empresa = s.empresa_da_triagem;\n      advogado = empresa && typeof empresa === 'object' && empresa.nome ? area.divisao.empresa : area.divisao.demais;\n    }\n  } else {\n    advogado = area.advogados[0];\n  }\n}\nconst pd = advogado ? F.pre_disponibilidade[advogado] : null;\nconst horarios = [];\nconst novos = [];\nif (pd && pd.oferecida_pelo_agente) {\n  const autojur = F.equipe_no_autojur[advogado];\n  const intervalo = (o) => ({ i: iso(o.inicio), f: iso(o.fim) });\n  const ocupados = [\n    ...(s.ocupados || []).filter((o) => o.responsavel === autojur),\n    ...(s.reservados || []).filter((o) => o.responsavel === advogado),\n  ].map(intervalo);\n  // Sala única (Q-52): reuniões lançadas no AutoJur e presenciais pré-agendados, de qualquer advogado.\n  const prefixos = ((F.sala && F.sala.eventos_que_ocupam) || []).map((x) => x.toLowerCase());\n  const sala = [\n    ...(s.ocupados || []).filter((o) => prefixos.some((x) => String(o.evento || '').toLowerCase().startsWith(x))),\n    ...(s.reservados || []).filter((o) => o.modalidade === 'presencial'),\n  ].map(intervalo);\n  const dur = F.duracao_consulta_minutos;\n  // Modalidades possíveis no dia, na ordem de preferência: sem preferência da pessoa, a do parâmetro primeiro.\n  const modalidadesDoDia = (dia) => {\n    const pres = (pd.presencial || pd.dias_da_semana).includes(dia);\n    const video = (pd.videoconferencia || pd.dias_da_semana).includes(dia);\n    if (a.modalidade === 'presencial') return pres ? ['presencial'] : [];\n    if (a.modalidade === 'videoconferencia') return video ? ['videoconferencia'] : [];\n    const lista = [];\n    if (pres) lista.push('presencial');\n    if (video) lista.push('videoconferencia');\n    return O.modalidade_indiferente === 'presencial' ? lista : lista.reverse();\n  };\n  let dia = agora.startOf('day');\n  for (let uteis = 0; uteis < O.a_partir_do_dia_util;) {\n    dia = dia.plus({ days: 1 });\n    if (cal.util(dia)) uteis += 1;\n  }\n  const limite = agora.plus({ days: O.horizonte_dias });\n  const usados = new Set((s.horarios_oferecidos || []).map((h) => h.horario_id));\n  const opaco = () => {\n    let id;\n    do { id = 'h_' + Math.random().toString(36).slice(2, 6); } while (usados.has(id));\n    usados.add(id);\n    return id;\n  };\n  for (let d = dia; d <= limite && horarios.length < O.quantidade; d = d.plus({ days: 1 })) {\n    if (!cal.util(d) || !pd.dias_da_semana.includes(cal.nomeDoDia(d))) continue;\n    const possiveis = modalidadesDoDia(cal.nomeDoDia(d));\n    if (!possiveis.length) continue;\n    if (pd.primeiros_dias_uteis_do_mes && cal.ordemUtilNoMes(d) <= pd.primeiros_dias_uteis_do_mes) continue;\n    if (pd.ultima_segunda_feira_util_do_mes && cal.ultimaSegundaUtil(d)) continue;\n    let noDia = 0;\n    // A modalidade preferida é procurada no dia inteiro antes da seguinte: sem preferência da pessoa, o\n    // presencial mais cedo livre vem antes do vídeo no mesmo dia.\n    for (const modalidade of possiveis) {\n     for (const [ini, fimTurno] of cal.intervalos(d)) {\n      const fimT = cal.as(d, fimTurno);\n      for (let h = cal.as(d, ini); h.plus({ minutes: dur }) <= fimT; h = h.plus({ minutes: 60 })) {\n        if (horarios.length >= O.quantidade || (O.um_por_dia && noDia > 0)) break;\n        if (a.periodo_preferido === 'manha' && h.hour >= 12) continue;\n        if (a.periodo_preferido === 'tarde' && h.hour < 12) continue;\n        const hf = h.plus({ minutes: dur });\n        if (h <= agora || ocupados.some((o) => h < o.f && hf > o.i)) continue;\n        if (modalidade === 'presencial' && sala.some((o) => h < o.f && hf > o.i)) continue;\n        const id = opaco();\n        horarios.push({ horario_id: id, data: h.toISODate(), hora: h.toFormat('HH:mm'), modalidade });\n        novos.push({\n          horario_id: id, responsavel: advogado, responsavel_autojur: autojur, modalidade,\n          inicio: h.toISO({ suppressMilliseconds: true }), fim: hf.toISO({ suppressMilliseconds: true }),\n          oferecido_em: DateTime.now().toISO({ suppressMilliseconds: true }),\n        });\n        noDia += 1;\n      }\n     }\n    }\n  }\n}\n// Guarda as ofertas ainda futuras desta conversa, para o pré-agendamento conferir o horario_id.\nconst anteriores = (s.horarios_oferecidos || []).filter((h) => DateTime.fromISO(h.inicio) > DateTime.now());\nconst guardar = [...anteriores, ...novos].slice(-12);\nreturn [{ json: { resultado: { horarios }, efeitos: {}, guardar } }];\n",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "2040566b-5c85-42f0-9c43-aa8bc167263f",
+      "name": "Guardar os horários oferecidos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update recepcao.sessao set horarios_oferecidos = $2::jsonb, atualizada_em = now()\n where id = $1::bigint\nreturning id;",
+        "options": {
+          "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, JSON.stringify($json.guardar) ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "01d44aae-1205-49bc-a00d-1a1562faca31",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Devolve ao núcleo o resultado e os efeitos montados no passo de código anterior à gravação.\n// Versão 0.1, de 18/11/2026. O montador põe na chamada abaixo o nome desse passo.\nconst v = $('Calcular os horários').first().json;\nreturn [{ json: { resultado: v.resultado, efeitos: v.efeitos || {} } }];\n"
+      }
+    },
+    {
+      "id": "36b5b51a-c2d4-4bba-959f-044e821532b2",
+      "name": "Sticky Note 3d21a7c3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Ferramenta · consultar_horarios_disponiveis\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+        "color": 4,
+        "width": 160,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler a sessão e a agenda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler a sessão e a agenda": {
+      "main": [
+        [
+          {
+            "node": "Calcular os horários",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular os horários": {
+      "main": [
+        [
+          {
+            "node": "Guardar os horários oferecidos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar os horários oferecidos": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "KncKKyUk36CtsuDN",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-18T23:54:52.444Z",
+      "updatedAt": "2026-11-18T23:54:52.444Z"
+    }
+  ],
+  "activeVersion": {
+    "versionId": "d4e27e79-58f4-4126-93bd-dc793f549a22",
+    "workflowId": "KncKKyUk36CtsuDN",
+    "nodes": [
+      {
+        "id": "92eae4b3-4848-44d9-bb92-f333140cb6a5",
+        "name": "Entrada",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "passthrough"
+        }
+      },
+      {
+        "id": "9783a9a1-5d19-4832-965a-f175513b04c6",
+        "name": "Ler a sessão e a agenda",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "connectionTimeout": 20,
+            "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $('Entrada').first().json.parametros.ferramentas.oferta.horizonte_dias + 7 ] }}"
+          },
+          "query": "select s.horarios_oferecidos,\n       (select t.dados -> 'empresa' from recepcao.triagem t where t.sessao_id = s.id order by t.id desc limit 1) as empresa_da_triagem,\n       (select count(*) from recepcao.triagem t where t.sessao_id = s.id) as triagens,\n       (select coalesce(jsonb_agg(jsonb_build_object('responsavel', a.responsavel, 'evento', a.evento, 'inicio', a.inicio, 'fim', a.fim)), '[]'::jsonb)\n          from recepcao.v_agenda_ocupada a\n         where a.inicio < now() + make_interval(days => $2::int) and a.fim > now()) as ocupados,\n       (select coalesce(jsonb_agg(jsonb_build_object('responsavel', p.responsavel, 'modalidade', p.modalidade, 'inicio', p.inicio, 'fim', p.fim)), '[]'::jsonb)\n          from recepcao.pre_agendamento p\n         where p.situacao in ('pendente_confirmacao', 'confirmado') and p.fim > now()) as reservados\n  from recepcao.sessao s\n where s.id = $1::bigint;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "c2347776-757d-47a4-97ec-3f7e6eb798d8",
+        "name": "Calcular os horários",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          440,
+          0
+        ],
+        "parameters": {
+          "jsCode": "// Calendário do escritório para as ferramentas: dias úteis, turnos, feriados e recesso.\n// Versão 0.1, de 18/11/2026. Mesma regra do nó Preparar do núcleo (horário semanal, feriados fixos e do ano\n// e recesso, da especificação); o montador põe este código antes do passo que o usa.\nfunction calendario(P) {\n  const DIAS = ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo'];\n  const fechado = (d) => {\n    const md = d.toFormat('MM-dd');\n    if (P.feriados_fixos.includes(md) || P.feriados_do_ano.includes(d.toISODate())) return true;\n    const { inicio, fim } = P.recesso;\n    return inicio > fim ? (md >= inicio || md <= fim) : (md >= inicio && md <= fim);\n  };\n  const intervalos = (d) => (fechado(d) ? [] : P.horario_semanal[DIAS[d.weekday - 1]] || []);\n  const util = (d) => intervalos(d).length > 0;\n  const nomeDoDia = (d) => DIAS[d.weekday - 1];\n  const ordemUtilNoMes = (d) => {\n    let n = 0;\n    for (let x = d.startOf('month'); x <= d; x = x.plus({ days: 1 })) if (util(x)) n += 1;\n    return n;\n  };\n  const ultimaSegundaUtil = (d) => {\n    if (d.weekday !== 1 || !util(d)) return false;\n    for (let x = d.plus({ days: 7 }); x.month === d.month; x = x.plus({ days: 7 })) if (util(x)) return false;\n    return true;\n  };\n  const as = (d, hhmm) => {\n    const [h, m] = hhmm.split(':').map(Number);\n    return d.set({ hour: h, minute: m, second: 0, millisecond: 0 });\n  };\n  return { DIAS, fechado, intervalos, util, nomeDoDia, ordemUtilNoMes, ultimaSegundaUtil, as };\n}\n\n// ---- fim de agente/n8n/ferramentas/calendario.js ----\n\n// consultar_horarios_disponiveis · Calcular os horários: pré-disponibilidade do advogado da área, menos a\n// agenda do AutoJur e os pré-agendamentos ativos.\n// Versão 0.2, de 23/11/2026: modalidade pelos dias de cada advogado e sala única para o presencial (Q-52); sem\n// preferência, presencial quando o advogado atende presencialmente no dia e a sala está livre, e videoconferência\n// nos demais casos em que ele atende assim.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-26, Q-33, Q-35, Q-39, Q-42 e Q-47;\n// oferta de horários no bloco agenda.oferta_de_horarios dos parâmetros de operação (Q-52).\nconst ent = $('Entrada').first().json;\nconst a = ent.argumentos || {};\nconst P = ent.parametros;\nconst F = P.ferramentas;\nconst O = F.oferta;\nconst s = $input.first().json || {};\nconst cal = calendario(P);\nconst agora = ent.agora ? DateTime.fromISO(ent.agora, { zone: P.fuso }) : DateTime.now().setZone(P.fuso);\nconst iso = (v) => DateTime.fromJSDate(new Date(v)).setZone(P.fuso);\n\n// Advogado: o pedido pela pessoa ou o da área; no cível, pela triagem da sessão, e não pelo modelo.\nconst area = F.areas.find((x) => x.codigo === a.area_provavel);\nlet advogado = null;\nif (a.advogado_pedido) {\n  advogado = a.advogado_pedido;\n} else if (area && !area.avaliacao_previa) {\n  if (area.divisao) {\n    if (Number(s.triagens) > 0) {\n      const empresa = s.empresa_da_triagem;\n      advogado = empresa && typeof empresa === 'object' && empresa.nome ? area.divisao.empresa : area.divisao.demais;\n    }\n  } else {\n    advogado = area.advogados[0];\n  }\n}\nconst pd = advogado ? F.pre_disponibilidade[advogado] : null;\nconst horarios = [];\nconst novos = [];\nif (pd && pd.oferecida_pelo_agente) {\n  const autojur = F.equipe_no_autojur[advogado];\n  const intervalo = (o) => ({ i: iso(o.inicio), f: iso(o.fim) });\n  const ocupados = [\n    ...(s.ocupados || []).filter((o) => o.responsavel === autojur),\n    ...(s.reservados || []).filter((o) => o.responsavel === advogado),\n  ].map(intervalo);\n  // Sala única (Q-52): reuniões lançadas no AutoJur e presenciais pré-agendados, de qualquer advogado.\n  const prefixos = ((F.sala && F.sala.eventos_que_ocupam) || []).map((x) => x.toLowerCase());\n  const sala = [\n    ...(s.ocupados || []).filter((o) => prefixos.some((x) => String(o.evento || '').toLowerCase().startsWith(x))),\n    ...(s.reservados || []).filter((o) => o.modalidade === 'presencial'),\n  ].map(intervalo);\n  const dur = F.duracao_consulta_minutos;\n  // Modalidades possíveis no dia, na ordem de preferência: sem preferência da pessoa, a do parâmetro primeiro.\n  const modalidadesDoDia = (dia) => {\n    const pres = (pd.presencial || pd.dias_da_semana).includes(dia);\n    const video = (pd.videoconferencia || pd.dias_da_semana).includes(dia);\n    if (a.modalidade === 'presencial') return pres ? ['presencial'] : [];\n    if (a.modalidade === 'videoconferencia') return video ? ['videoconferencia'] : [];\n    const lista = [];\n    if (pres) lista.push('presencial');\n    if (video) lista.push('videoconferencia');\n    return O.modalidade_indiferente === 'presencial' ? lista : lista.reverse();\n  };\n  let dia = agora.startOf('day');\n  for (let uteis = 0; uteis < O.a_partir_do_dia_util;) {\n    dia = dia.plus({ days: 1 });\n    if (cal.util(dia)) uteis += 1;\n  }\n  const limite = agora.plus({ days: O.horizonte_dias });\n  const usados = new Set((s.horarios_oferecidos || []).map((h) => h.horario_id));\n  const opaco = () => {\n    let id;\n    do { id = 'h_' + Math.random().toString(36).slice(2, 6); } while (usados.has(id));\n    usados.add(id);\n    return id;\n  };\n  for (let d = dia; d <= limite && horarios.length < O.quantidade; d = d.plus({ days: 1 })) {\n    if (!cal.util(d) || !pd.dias_da_semana.includes(cal.nomeDoDia(d))) continue;\n    const possiveis = modalidadesDoDia(cal.nomeDoDia(d));\n    if (!possiveis.length) continue;\n    if (pd.primeiros_dias_uteis_do_mes && cal.ordemUtilNoMes(d) <= pd.primeiros_dias_uteis_do_mes) continue;\n    if (pd.ultima_segunda_feira_util_do_mes && cal.ultimaSegundaUtil(d)) continue;\n    let noDia = 0;\n    // A modalidade preferida é procurada no dia inteiro antes da seguinte: sem preferência da pessoa, o\n    // presencial mais cedo livre vem antes do vídeo no mesmo dia.\n    for (const modalidade of possiveis) {\n     for (const [ini, fimTurno] of cal.intervalos(d)) {\n      const fimT = cal.as(d, fimTurno);\n      for (let h = cal.as(d, ini); h.plus({ minutes: dur }) <= fimT; h = h.plus({ minutes: 60 })) {\n        if (horarios.length >= O.quantidade || (O.um_por_dia && noDia > 0)) break;\n        if (a.periodo_preferido === 'manha' && h.hour >= 12) continue;\n        if (a.periodo_preferido === 'tarde' && h.hour < 12) continue;\n        const hf = h.plus({ minutes: dur });\n        if (h <= agora || ocupados.some((o) => h < o.f && hf > o.i)) continue;\n        if (modalidade === 'presencial' && sala.some((o) => h < o.f && hf > o.i)) continue;\n        const id = opaco();\n        horarios.push({ horario_id: id, data: h.toISODate(), hora: h.toFormat('HH:mm'), modalidade });\n        novos.push({\n          horario_id: id, responsavel: advogado, responsavel_autojur: autojur, modalidade,\n          inicio: h.toISO({ suppressMilliseconds: true }), fim: hf.toISO({ suppressMilliseconds: true }),\n          oferecido_em: DateTime.now().toISO({ suppressMilliseconds: true }),\n        });\n        noDia += 1;\n      }\n     }\n    }\n  }\n}\n// Guarda as ofertas ainda futuras desta conversa, para o pré-agendamento conferir o horario_id.\nconst anteriores = (s.horarios_oferecidos || []).filter((h) => DateTime.fromISO(h.inicio) > DateTime.now());\nconst guardar = [...anteriores, ...novos].slice(-12);\nreturn [{ json: { resultado: { horarios }, efeitos: {}, guardar } }];\n",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "2040566b-5c85-42f0-9c43-aa8bc167263f",
+        "name": "Guardar os horários oferecidos",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          660,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "update recepcao.sessao set horarios_oferecidos = $2::jsonb, atualizada_em = now()\n where id = $1::bigint\nreturning id;",
+          "options": {
+            "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, JSON.stringify($json.guardar) ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "01d44aae-1205-49bc-a00d-1a1562faca31",
+        "name": "Resultado",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          880,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// Devolve ao núcleo o resultado e os efeitos montados no passo de código anterior à gravação.\n// Versão 0.1, de 18/11/2026. O montador põe na chamada abaixo o nome desse passo.\nconst v = $('Calcular os horários').first().json;\nreturn [{ json: { resultado: v.resultado, efeitos: v.efeitos || {} } }];\n"
+        }
+      },
+      {
+        "id": "36b5b51a-c2d4-4bba-959f-044e821532b2",
+        "name": "Sticky Note 3d21a7c3",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          -32,
+          -96
+        ],
+        "parameters": {
+          "content": "## REC · Ferramenta · consultar_horarios_disponiveis\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+          "color": 4,
+          "width": 160,
+          "height": 224
+        }
+      }
+    ],
+    "connections": {
+      "Entrada": {
+        "main": [
+          [
+            {
+              "node": "Ler a sessão e a agenda",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Ler a sessão e a agenda": {
+        "main": [
+          [
+            {
+              "node": "Calcular os horários",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Calcular os horários": {
+        "main": [
+          [
+            {
+              "node": "Guardar os horários oferecidos",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Guardar os horários oferecidos": {
+        "main": [
+          [
+            {
+              "node": "Resultado",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Fábio Schramm (via MCP)",
+    "name": "Ferramenta 0.2: sala única e modalidade por dia (Q-52)",
+    "description": "Modalidade pelos dias de cada advogado (Dra. Bárbara presencial na segunda e quinta, vídeo nos demais dias) e sala única para o presencial, ocupada também pelas reuniões do AutoJur.",
+    "autosaved": false,
+    "createdAt": "2026-11-23T10:12:45.217Z",
+    "updatedAt": "2026-11-23T10:12:45.217Z"
+  }
+}

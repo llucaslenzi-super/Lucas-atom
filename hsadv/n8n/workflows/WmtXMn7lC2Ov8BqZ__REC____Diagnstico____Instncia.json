@@ -1,0 +1,89 @@
+{
+  "id": "WmtXMn7lC2Ov8BqZ",
+  "name": "REC · Diagnóstico · Instância",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-11-18T19:36:13.597Z",
+  "updatedAt": "2026-11-18T19:36:13.597Z",
+  "isArchived": false,
+  "versionId": "589d8f67-d6b0-47be-9dad-f04af2a0091c",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "dba639e9-bf9c-4ba9-9bd4-f4710a11174d",
+      "name": "Executar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "ded2a9e7-ed0b-46cd-a3c0-4dd2111505a8",
+      "name": "Conferir a instância",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Conferência da instância do agente (documento 12, passos 4 e 6). Só situações, nunca valores secretos.\nconst r = {};\ntry {\n  const v = $env.HOME;\n  r.variaveis_do_servidor_no_codigo = v === undefined ? 'sem valor' : 'acessíveis';\n} catch (e) {\n  r.variaveis_do_servidor_no_codigo = 'bloqueadas';\n}\nif (typeof process === 'undefined') {\n  r.processo_do_servidor = 'inacessível';\n} else {\n  r.processo_do_servidor = 'acessível';\n  r.quantidade_de_variaveis_visiveis = Object.keys(process.env || {}).length;\n}\nr.modulo_de_arquivos = (() => { try { require('fs'); return 'disponível'; } catch (e) { return 'bloqueado'; } })();\nr.modulo_de_comandos = (() => { try { require('child_process'); return 'disponível'; } catch (e) { return 'bloqueado'; } })();\nr.fuso = $now.zoneName;\nr.hora_local = $now.toFormat('dd/MM/yyyy HH:mm');\nr.endereco_dos_webhooks = String($execution.resumeUrl || '').split('/webhook-waiting')[0];\nreturn [{ json: r }];"
+      }
+    },
+    {
+      "id": "7e5a85fb-80e6-4b96-a354-ada3796bd20f",
+      "name": "Sticky Note 4db187ad",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Diagnóstico · Instância\n\nConfere, por dentro do n8n do agente na VPS, o endereço-base dos webhooks, o fuso e o isolamento do nó de código em relação ao servidor (documento 12). Despublicado; só execução manual. Devolve apenas situações.",
+        "color": 4,
+        "width": 416,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Executar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Conferir a instância",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "WmtXMn7lC2Ov8BqZ",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-18T19:36:13.601Z",
+      "updatedAt": "2026-11-18T19:36:13.601Z"
+    }
+  ],
+  "activeVersion": null
+}

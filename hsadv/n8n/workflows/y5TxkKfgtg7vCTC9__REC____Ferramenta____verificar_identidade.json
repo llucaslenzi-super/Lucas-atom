@@ -1,0 +1,360 @@
+{
+  "id": "y5TxkKfgtg7vCTC9",
+  "name": "REC · Ferramenta · verificar_identidade",
+  "active": true,
+  "activeVersionId": "5684802e-536e-4bc5-a23b-0cbe03bbf0d2",
+  "createdAt": "2026-11-18T23:53:42.095Z",
+  "updatedAt": "2026-11-18T23:53:42.095Z",
+  "isArchived": false,
+  "versionId": "5684802e-536e-4bc5-a23b-0cbe03bbf0d2",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "3d9df4bb-f908-4bc9-b39a-8e269b1954f5",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "9524b3e7-75d6-4c2e-9f2b-34e8ff1c3c2b",
+      "name": "Ler a sessão",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select s.perfil, s.tipo_cliente, s.nivel_verificacao, s.pessoa_id, s.consentimento_ia, s.contato_externo,\n       s.verificacao_bloqueada, s.primeiro_nome,\n       (select count(*) from recepcao.verificacao_tentativa v\n         where v.contato_externo = s.contato_externo and v.resultado = 'nao_confere'\n           and v.criada_em > now() - make_interval(hours => $2::int)) as falhas\n  from recepcao.sessao s\n where s.id = $1::bigint;",
+        "options": {
+          "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $('Entrada').first().json.parametros.ferramentas.verificacao.bloqueio_horas ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "363c6804-a4cf-4a29-bc37-5d35cddb99d6",
+      "name": "Autorizar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// verificar_identidade · Autorizar: confere a sessão antes de qualquer consulta ao cadastro.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; RN-01, RN-11, Q-36 e Q-41.\nconst ent = $('Entrada').first().json;\nconst a = ent.argumentos || {};\nconst V = ent.parametros.ferramentas.verificacao;\nconst s = $input.first().json || {};\nconst falhas = Number(s.falhas || 0);\nlet resposta = null;\nlet acao = 'nenhuma';\nlet data = null;\nlet digitos = null;\nif (s.perfil !== 'cliente' || Number(s.nivel_verificacao) < 1 || !s.pessoa_id) {\n  resposta = { erro: 'verificacao_indisponivel' };\n} else if (s.tipo_cliente === 'pessoa_juridica') {\n  resposta = { erro: 'verificacao_indisponivel_pessoa_juridica' };\n} else if (s.consentimento_ia !== 'assinado') {\n  resposta = { erro: 'consentimento_ia_ausente' };\n} else if (s.verificacao_bloqueada === true || falhas >= V.tentativas) {\n  resposta = { verificado: false, bloqueado: true, orientacao: 'transferir_para_humano' };\n} else {\n  // A data vale só se existir no calendário; dígitos: os três primeiros informados. Dado que não se\n  // pode conferir conta como falha, sem consultar o cadastro.\n  const texto = String(a.data_nascimento || '').trim();\n  const d = DateTime.fromISO(texto, { zone: 'utc' });\n  const so = String(a.digitos_cpf || '').replace(/\\D/g, '');\n  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(texto) && d.isValid && so.length >= 3) {\n    acao = 'conferir';\n    data = texto;\n    digitos = so.slice(0, 3);\n  } else {\n    acao = 'falha_direta';\n  }\n}\nreturn [{ json: {\n  acao, data, digitos, resposta, falhas,\n  pessoa_id: s.pessoa_id || null,\n  contato_externo: s.contato_externo || '',\n  primeiro_nome: s.primeiro_nome || null,\n} }];\n"
+      }
+    },
+    {
+      "id": "ae33f37e-df85-49ba-9690-5817f824531d",
+      "name": "Conferir",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with r as (\n  select case when $2 = 'conferir' then recepcao.conferir_identidade($3::bigint, $4::date, $5)\n              when $2 = 'falha_direta' then 'nao_confere' end as resultado\n), t as (\n  insert into recepcao.verificacao_tentativa (sessao_id, contato_externo, resultado)\n  select $1::bigint, $6, r.resultado from r where r.resultado is not null\n  returning resultado\n), c as (\n  select r.resultado, $7::int + case when r.resultado = 'nao_confere' then 1 else 0 end as falhas from r\n), s as (\n  update recepcao.sessao x set\n    nivel_verificacao = case when c.resultado = 'confere' then 2 else x.nivel_verificacao end,\n    verificacao_bloqueada = x.verificacao_bloqueada or (c.resultado = 'nao_confere' and c.falhas >= $8::int),\n    atualizada_em = now()\n  from c\n  where x.id = $1::bigint and c.resultado is not null\n  returning x.id\n), e as (\n  insert into recepcao.evento_seguranca (sessao_id, tipo, detalhe)\n  select $1::bigint,\n         case when c.resultado = 'sem_cadastro' then 'outro' else 'bloqueio_verificacao' end,\n         jsonb_build_object('motivo', case when c.resultado = 'sem_cadastro' then 'verificacao_sem_cadastro_no_nivel_1'\n                                           else 'tentativas_esgotadas' end, 'falhas', c.falhas)\n    from c\n   where c.resultado = 'sem_cadastro' or (c.resultado = 'nao_confere' and c.falhas >= $8::int)\n  returning 1\n)\nselect (select resultado from c) as resultado, (select falhas from c) as falhas,\n       (select count(*) from t) as tentativas_gravadas, (select count(*) from e) as eventos;",
+        "options": {
+          "queryReplacement": "={{ (() => { const v = $json; return [ $('Entrada').first().json.sessao_id, v.acao, v.pessoa_id, v.data, v.digitos, v.contato_externo, v.falhas, $('Entrada').first().json.parametros.ferramentas.verificacao.tentativas ]; })() }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "21af3d09-5b88-4313-bc7b-060683c51638",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// verificar_identidade · Resultado: traduz o resultado da função de conferência para o contrato.\n// Versão 0.1, de 18/11/2026. Nunca devolve dado cadastrado nem diz qual dado estava errado.\nconst ent = $('Entrada').first().json;\nconst V = ent.parametros.ferramentas.verificacao;\nconst pre = $('Autorizar').first().json;\nif (pre.resposta) {\n  return [{ json: { resultado: pre.resposta, efeitos: pre.resposta.bloqueado ? { verificacao_bloqueada: true } : {} } }];\n}\nconst r = $input.first().json;\nlet resultado;\nlet efeitos = {};\nif (r.resultado === 'confere') {\n  resultado = { verificado: true, primeiro_nome: pre.primeiro_nome || '' };\n  efeitos = { nivel_verificacao: 2, primeiro_nome: pre.primeiro_nome || null };\n} else if (r.resultado === 'nao_confere') {\n  const falhas = Number(r.falhas || 0);\n  if (falhas >= V.tentativas) {\n    resultado = { verificado: false, bloqueado: true, orientacao: 'transferir_para_humano' };\n    efeitos = { verificacao_bloqueada: true };\n  } else {\n    resultado = { verificado: false, tentativas_restantes: V.tentativas - falhas };\n  }\n} else if (r.resultado === 'dados_insuficientes') {\n  resultado = { verificado: false, indisponivel: true, orientacao: 'registrar_solicitacao' };\n} else {\n  resultado = { erro: 'verificacao_indisponivel' };\n}\nreturn [{ json: { resultado, efeitos } }];\n"
+      }
+    },
+    {
+      "id": "245ac1f3-40fe-4319-a684-72bde4793a43",
+      "name": "Sticky Note dd536b23",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Ferramenta · verificar_identidade\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+        "color": 4,
+        "width": 160,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler a sessão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler a sessão": {
+      "main": [
+        [
+          {
+            "node": "Autorizar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Autorizar": {
+      "main": [
+        [
+          {
+            "node": "Conferir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "y5TxkKfgtg7vCTC9",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-18T23:53:42.096Z",
+      "updatedAt": "2026-11-18T23:53:42.096Z"
+    }
+  ],
+  "activeVersion": {
+    "versionId": "5684802e-536e-4bc5-a23b-0cbe03bbf0d2",
+    "workflowId": "y5TxkKfgtg7vCTC9",
+    "nodes": [
+      {
+        "id": "3d9df4bb-f908-4bc9-b39a-8e269b1954f5",
+        "name": "Entrada",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "passthrough"
+        }
+      },
+      {
+        "id": "9524b3e7-75d6-4c2e-9f2b-34e8ff1c3c2b",
+        "name": "Ler a sessão",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "select s.perfil, s.tipo_cliente, s.nivel_verificacao, s.pessoa_id, s.consentimento_ia, s.contato_externo,\n       s.verificacao_bloqueada, s.primeiro_nome,\n       (select count(*) from recepcao.verificacao_tentativa v\n         where v.contato_externo = s.contato_externo and v.resultado = 'nao_confere'\n           and v.criada_em > now() - make_interval(hours => $2::int)) as falhas\n  from recepcao.sessao s\n where s.id = $1::bigint;",
+          "options": {
+            "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $('Entrada').first().json.parametros.ferramentas.verificacao.bloqueio_horas ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "363c6804-a4cf-4a29-bc37-5d35cddb99d6",
+        "name": "Autorizar",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          440,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// verificar_identidade · Autorizar: confere a sessão antes de qualquer consulta ao cadastro.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; RN-01, RN-11, Q-36 e Q-41.\nconst ent = $('Entrada').first().json;\nconst a = ent.argumentos || {};\nconst V = ent.parametros.ferramentas.verificacao;\nconst s = $input.first().json || {};\nconst falhas = Number(s.falhas || 0);\nlet resposta = null;\nlet acao = 'nenhuma';\nlet data = null;\nlet digitos = null;\nif (s.perfil !== 'cliente' || Number(s.nivel_verificacao) < 1 || !s.pessoa_id) {\n  resposta = { erro: 'verificacao_indisponivel' };\n} else if (s.tipo_cliente === 'pessoa_juridica') {\n  resposta = { erro: 'verificacao_indisponivel_pessoa_juridica' };\n} else if (s.consentimento_ia !== 'assinado') {\n  resposta = { erro: 'consentimento_ia_ausente' };\n} else if (s.verificacao_bloqueada === true || falhas >= V.tentativas) {\n  resposta = { verificado: false, bloqueado: true, orientacao: 'transferir_para_humano' };\n} else {\n  // A data vale só se existir no calendário; dígitos: os três primeiros informados. Dado que não se\n  // pode conferir conta como falha, sem consultar o cadastro.\n  const texto = String(a.data_nascimento || '').trim();\n  const d = DateTime.fromISO(texto, { zone: 'utc' });\n  const so = String(a.digitos_cpf || '').replace(/\\D/g, '');\n  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(texto) && d.isValid && so.length >= 3) {\n    acao = 'conferir';\n    data = texto;\n    digitos = so.slice(0, 3);\n  } else {\n    acao = 'falha_direta';\n  }\n}\nreturn [{ json: {\n  acao, data, digitos, resposta, falhas,\n  pessoa_id: s.pessoa_id || null,\n  contato_externo: s.contato_externo || '',\n  primeiro_nome: s.primeiro_nome || null,\n} }];\n"
+        }
+      },
+      {
+        "id": "ae33f37e-df85-49ba-9690-5817f824531d",
+        "name": "Conferir",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          660,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "with r as (\n  select case when $2 = 'conferir' then recepcao.conferir_identidade($3::bigint, $4::date, $5)\n              when $2 = 'falha_direta' then 'nao_confere' end as resultado\n), t as (\n  insert into recepcao.verificacao_tentativa (sessao_id, contato_externo, resultado)\n  select $1::bigint, $6, r.resultado from r where r.resultado is not null\n  returning resultado\n), c as (\n  select r.resultado, $7::int + case when r.resultado = 'nao_confere' then 1 else 0 end as falhas from r\n), s as (\n  update recepcao.sessao x set\n    nivel_verificacao = case when c.resultado = 'confere' then 2 else x.nivel_verificacao end,\n    verificacao_bloqueada = x.verificacao_bloqueada or (c.resultado = 'nao_confere' and c.falhas >= $8::int),\n    atualizada_em = now()\n  from c\n  where x.id = $1::bigint and c.resultado is not null\n  returning x.id\n), e as (\n  insert into recepcao.evento_seguranca (sessao_id, tipo, detalhe)\n  select $1::bigint,\n         case when c.resultado = 'sem_cadastro' then 'outro' else 'bloqueio_verificacao' end,\n         jsonb_build_object('motivo', case when c.resultado = 'sem_cadastro' then 'verificacao_sem_cadastro_no_nivel_1'\n                                           else 'tentativas_esgotadas' end, 'falhas', c.falhas)\n    from c\n   where c.resultado = 'sem_cadastro' or (c.resultado = 'nao_confere' and c.falhas >= $8::int)\n  returning 1\n)\nselect (select resultado from c) as resultado, (select falhas from c) as falhas,\n       (select count(*) from t) as tentativas_gravadas, (select count(*) from e) as eventos;",
+          "options": {
+            "queryReplacement": "={{ (() => { const v = $json; return [ $('Entrada').first().json.sessao_id, v.acao, v.pessoa_id, v.data, v.digitos, v.contato_externo, v.falhas, $('Entrada').first().json.parametros.ferramentas.verificacao.tentativas ]; })() }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "21af3d09-5b88-4313-bc7b-060683c51638",
+        "name": "Resultado",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          880,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// verificar_identidade · Resultado: traduz o resultado da função de conferência para o contrato.\n// Versão 0.1, de 18/11/2026. Nunca devolve dado cadastrado nem diz qual dado estava errado.\nconst ent = $('Entrada').first().json;\nconst V = ent.parametros.ferramentas.verificacao;\nconst pre = $('Autorizar').first().json;\nif (pre.resposta) {\n  return [{ json: { resultado: pre.resposta, efeitos: pre.resposta.bloqueado ? { verificacao_bloqueada: true } : {} } }];\n}\nconst r = $input.first().json;\nlet resultado;\nlet efeitos = {};\nif (r.resultado === 'confere') {\n  resultado = { verificado: true, primeiro_nome: pre.primeiro_nome || '' };\n  efeitos = { nivel_verificacao: 2, primeiro_nome: pre.primeiro_nome || null };\n} else if (r.resultado === 'nao_confere') {\n  const falhas = Number(r.falhas || 0);\n  if (falhas >= V.tentativas) {\n    resultado = { verificado: false, bloqueado: true, orientacao: 'transferir_para_humano' };\n    efeitos = { verificacao_bloqueada: true };\n  } else {\n    resultado = { verificado: false, tentativas_restantes: V.tentativas - falhas };\n  }\n} else if (r.resultado === 'dados_insuficientes') {\n  resultado = { verificado: false, indisponivel: true, orientacao: 'registrar_solicitacao' };\n} else {\n  resultado = { erro: 'verificacao_indisponivel' };\n}\nreturn [{ json: { resultado, efeitos } }];\n"
+        }
+      },
+      {
+        "id": "245ac1f3-40fe-4319-a684-72bde4793a43",
+        "name": "Sticky Note dd536b23",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          -32,
+          -96
+        ],
+        "parameters": {
+          "content": "## REC · Ferramenta · verificar_identidade\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+          "color": 4,
+          "width": 160,
+          "height": 224
+        }
+      }
+    ],
+    "connections": {
+      "Entrada": {
+        "main": [
+          [
+            {
+              "node": "Ler a sessão",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Ler a sessão": {
+        "main": [
+          [
+            {
+              "node": "Autorizar",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Autorizar": {
+        "main": [
+          [
+            {
+              "node": "Conferir",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Conferir": {
+        "main": [
+          [
+            {
+              "node": "Resultado",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Fábio Schramm (via MCP)",
+    "name": "Ferramenta 0.1",
+    "description": "Created with 6 nodes: Entrada, Ler a sessão, Autorizar, Conferir, Resultado and 1 more",
+    "autosaved": false,
+    "createdAt": "2026-11-18T23:53:42.098Z",
+    "updatedAt": "2026-11-18T23:53:42.098Z"
+  }
+}

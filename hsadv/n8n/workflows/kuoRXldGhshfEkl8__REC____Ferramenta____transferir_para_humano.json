@@ -1,0 +1,160 @@
+{
+  "id": "kuoRXldGhshfEkl8",
+  "name": "REC · Ferramenta · transferir_para_humano",
+  "active": true,
+  "activeVersionId": "1fb9af69-0f9c-47c6-a56c-0009c650517c",
+  "createdAt": "2026-11-18T23:52:55.226Z",
+  "updatedAt": "2026-11-18T23:52:55.226Z",
+  "isArchived": false,
+  "versionId": "1fb9af69-0f9c-47c6-a56c-0009c650517c",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "2fc5f867-5e0c-4337-8ff6-18e7a3b156c2",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "7248f012-7bff-488f-8d67-33a6d90faa1d",
+      "name": "Transferir",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// transferir_para_humano · Transferir: silencia o agente e marca a urgência; a atribuição na caixa, a ficha\n// de atendimento e o alerta à secretária saem depois do envio da resposta (documento 04, itens 3.9 e 3.10).\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-06 e Q-23.\nconst ent = $('Entrada').first().json;\nconst a = ent.argumentos || {};\nconst efeitos = { atribuida_a_humano: true };\nif (a.prioridade === 'urgente') efeitos.urgencia_aberta = true;\nreturn [{ json: {\n  resultado: { transferido: true, destino: 'equipe', no_expediente: ent.escritorio_aberto === 'sim', prazo_retorno: ent.parametros.prazo_retorno },\n  efeitos,\n} }];\n"
+      }
+    },
+    {
+      "id": "3e2569f4-6593-4ead-9300-de7ecd09f484",
+      "name": "Sticky Note 54927c99",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Ferramenta · transferir_para_humano\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+        "color": 4,
+        "width": 160,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Transferir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "kuoRXldGhshfEkl8",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-18T23:52:55.228Z",
+      "updatedAt": "2026-11-18T23:52:55.228Z"
+    }
+  ],
+  "activeVersion": {
+    "versionId": "1fb9af69-0f9c-47c6-a56c-0009c650517c",
+    "workflowId": "kuoRXldGhshfEkl8",
+    "nodes": [
+      {
+        "id": "2fc5f867-5e0c-4337-8ff6-18e7a3b156c2",
+        "name": "Entrada",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "passthrough"
+        }
+      },
+      {
+        "id": "7248f012-7bff-488f-8d67-33a6d90faa1d",
+        "name": "Transferir",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// transferir_para_humano · Transferir: silencia o agente e marca a urgência; a atribuição na caixa, a ficha\n// de atendimento e o alerta à secretária saem depois do envio da resposta (documento 04, itens 3.9 e 3.10).\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-06 e Q-23.\nconst ent = $('Entrada').first().json;\nconst a = ent.argumentos || {};\nconst efeitos = { atribuida_a_humano: true };\nif (a.prioridade === 'urgente') efeitos.urgencia_aberta = true;\nreturn [{ json: {\n  resultado: { transferido: true, destino: 'equipe', no_expediente: ent.escritorio_aberto === 'sim', prazo_retorno: ent.parametros.prazo_retorno },\n  efeitos,\n} }];\n"
+        }
+      },
+      {
+        "id": "3e2569f4-6593-4ead-9300-de7ecd09f484",
+        "name": "Sticky Note 54927c99",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          -32,
+          -96
+        ],
+        "parameters": {
+          "content": "## REC · Ferramenta · transferir_para_humano\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+          "color": 4,
+          "width": 160,
+          "height": 224
+        }
+      }
+    ],
+    "connections": {
+      "Entrada": {
+        "main": [
+          [
+            {
+              "node": "Transferir",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Fábio Schramm (via MCP)",
+    "name": "Ferramenta 0.1",
+    "description": "Created with 3 nodes: Entrada, Transferir, Sticky Note 54927c99",
+    "autosaved": false,
+    "createdAt": "2026-11-18T23:52:55.229Z",
+    "updatedAt": "2026-11-18T23:52:55.229Z"
+  }
+}

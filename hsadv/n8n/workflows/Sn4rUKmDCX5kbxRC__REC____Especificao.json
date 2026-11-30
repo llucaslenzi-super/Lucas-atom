@@ -1,0 +1,372 @@
+{
+  "id": "Sn4rUKmDCX5kbxRC",
+  "name": "REC · Especificação",
+  "active": true,
+  "activeVersionId": "aaf2a361-472b-48ec-bc83-12f5c59ae1e6",
+  "createdAt": "2026-11-18T21:01:16.165Z",
+  "updatedAt": "2026-11-29T03:18:00.555Z",
+  "isArchived": false,
+  "versionId": "aaf2a361-472b-48ec-bc83-12f5c59ae1e6",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "79912c8e-0303-4014-a65b-709ad4859d69",
+      "name": "Chamada do núcleo",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "4c12be04-12ac-425c-a4dc-9f455eb72e7f",
+      "name": "Versão fixada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Publicação vigente (agente/publicacao/README.md, item 3, alínea d). Trocar só estes valores.\nreturn [{ json: {\n  repositorio: 'fs1208/ProjetoAgenteRecepcao',\n  caminho: 'agente/publicacao/especificacao.json',\n  commit: 'e2678997acc53015e780870d8c26f8faf8fd03b1',\n  impressao: '47fcba60983063e3',\n} }];",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "3d327083-9000-4912-bd59-fd038cd319f5",
+      "name": "Ler do repositório",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.github.com/repos/{{ $json.repositorio }}/contents/{{ $json.caminho }}?ref={{ $json.commit }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github.raw+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "conteudo"
+            }
+          }
+        }
+      },
+      "executeOnce": true,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "IJRUvWYnK44FYEpa",
+          "name": "GitHub - Especificação"
+        }
+      }
+    },
+    {
+      "id": "c4ab852a-d4f6-4d1d-939e-1ab067e57f0d",
+      "name": "Conferir e devolver",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Só devolve a especificação se a impressão for a fixada; qualquer diferença interrompe, e o núcleo degrada.\nconst fixada = $('Versão fixada').first().json;\nconst bruto = $input.first().json.conteudo;\nlet especificacao;\ntry {\n  especificacao = typeof bruto === 'string' ? JSON.parse(bruto) : bruto;\n} catch (e) {\n  throw new Error('especificação ilegível no commit fixado');\n}\nif (!especificacao || especificacao.impressao !== fixada.impressao) {\n  throw new Error('impressão da especificação diferente da fixada');\n}\nif (!especificacao.instrucoes || !Array.isArray(especificacao.ferramentas) || !especificacao.parametros) {\n  throw new Error('especificação incompleta');\n}\nespecificacao.commit = fixada.commit;\nreturn [{ json: especificacao }];"
+      }
+    },
+    {
+      "id": "816e8339-1c51-4b8a-8af5-93550c2a4043",
+      "name": "Sticky Note 8cc9254f",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Especificação\n\nLê do repositório, no commit fixado, a especificação do agente (instruções, contratos, versões e parâmetros), gerada por agente/publicacao/gerar-especificacao.js, e só a devolve ao núcleo se a impressão for a fixada. Nunca colar nem editar o texto aqui; publicar pelo procedimento de agente/publicacao/README.md.",
+        "color": 4,
+        "width": 880,
+        "height": 224
+      }
+    },
+    {
+      "id": "2297e37b-5826-46e7-9ec2-26df2d76a9c6",
+      "name": "Executar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Chamada do núcleo": {
+      "main": [
+        [
+          {
+            "node": "Versão fixada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Versão fixada": {
+      "main": [
+        [
+          {
+            "node": "Ler do repositório",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler do repositório": {
+      "main": [
+        [
+          {
+            "node": "Conferir e devolver",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Executar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Versão fixada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "Sn4rUKmDCX5kbxRC",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-18T21:01:16.168Z",
+      "updatedAt": "2026-11-18T21:01:16.168Z"
+    }
+  ],
+  "activeVersion": {
+    "versionId": "aaf2a361-472b-48ec-bc83-12f5c59ae1e6",
+    "workflowId": "Sn4rUKmDCX5kbxRC",
+    "nodes": [
+      {
+        "id": "79912c8e-0303-4014-a65b-709ad4859d69",
+        "name": "Chamada do núcleo",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "passthrough"
+        }
+      },
+      {
+        "id": "4c12be04-12ac-425c-a4dc-9f455eb72e7f",
+        "name": "Versão fixada",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          240,
+          0
+        ],
+        "parameters": {
+          "jsCode": "// Publicação vigente (agente/publicacao/README.md, item 3, alínea d). Trocar só estes valores.\nreturn [{ json: {\n  repositorio: 'fs1208/ProjetoAgenteRecepcao',\n  caminho: 'agente/publicacao/especificacao.json',\n  commit: 'e2678997acc53015e780870d8c26f8faf8fd03b1',\n  impressao: '47fcba60983063e3',\n} }];",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "3d327083-9000-4912-bd59-fd038cd319f5",
+        "name": "Ler do repositório",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          480,
+          0
+        ],
+        "parameters": {
+          "method": "GET",
+          "url": "=https://api.github.com/repos/{{ $json.repositorio }}/contents/{{ $json.caminho }}?ref={{ $json.commit }}",
+          "authentication": "genericCredentialType",
+          "genericAuthType": "httpHeaderAuth",
+          "sendHeaders": true,
+          "specifyHeaders": "keypair",
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "Accept",
+                "value": "application/vnd.github.raw+json"
+              },
+              {
+                "name": "X-GitHub-Api-Version",
+                "value": "2022-11-28"
+              }
+            ]
+          },
+          "options": {
+            "timeout": 15000,
+            "response": {
+              "response": {
+                "responseFormat": "text",
+                "outputPropertyName": "conteudo"
+              }
+            }
+          }
+        },
+        "executeOnce": true,
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "IJRUvWYnK44FYEpa",
+            "name": "GitHub - Especificação"
+          }
+        }
+      },
+      {
+        "id": "c4ab852a-d4f6-4d1d-939e-1ab067e57f0d",
+        "name": "Conferir e devolver",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          720,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// Só devolve a especificação se a impressão for a fixada; qualquer diferença interrompe, e o núcleo degrada.\nconst fixada = $('Versão fixada').first().json;\nconst bruto = $input.first().json.conteudo;\nlet especificacao;\ntry {\n  especificacao = typeof bruto === 'string' ? JSON.parse(bruto) : bruto;\n} catch (e) {\n  throw new Error('especificação ilegível no commit fixado');\n}\nif (!especificacao || especificacao.impressao !== fixada.impressao) {\n  throw new Error('impressão da especificação diferente da fixada');\n}\nif (!especificacao.instrucoes || !Array.isArray(especificacao.ferramentas) || !especificacao.parametros) {\n  throw new Error('especificação incompleta');\n}\nespecificacao.commit = fixada.commit;\nreturn [{ json: especificacao }];"
+        }
+      },
+      {
+        "id": "816e8339-1c51-4b8a-8af5-93550c2a4043",
+        "name": "Sticky Note 8cc9254f",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          -32,
+          -96
+        ],
+        "parameters": {
+          "content": "## REC · Especificação\n\nLê do repositório, no commit fixado, a especificação do agente (instruções, contratos, versões e parâmetros), gerada por agente/publicacao/gerar-especificacao.js, e só a devolve ao núcleo se a impressão for a fixada. Nunca colar nem editar o texto aqui; publicar pelo procedimento de agente/publicacao/README.md.",
+          "color": 4,
+          "width": 880,
+          "height": 224
+        }
+      },
+      {
+        "id": "2297e37b-5826-46e7-9ec2-26df2d76a9c6",
+        "name": "Executar manualmente",
+        "type": "n8n-nodes-base.manualTrigger",
+        "typeVersion": 1,
+        "position": [
+          0,
+          200
+        ],
+        "parameters": {}
+      }
+    ],
+    "connections": {
+      "Chamada do núcleo": {
+        "main": [
+          [
+            {
+              "node": "Versão fixada",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Versão fixada": {
+        "main": [
+          [
+            {
+              "node": "Ler do repositório",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Ler do repositório": {
+        "main": [
+          [
+            {
+              "node": "Conferir e devolver",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Executar manualmente": {
+        "main": [
+          [
+            {
+              "node": "Versão fixada",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Fábio Schramm (via MCP)",
+    "name": "Especificação com o bloco da ficha",
+    "description": "Fixa o commit e2678997, impressão 47fcba60983063e3: mesmas instruções, contratos e parâmetros do modelo que conversa; acrescenta o bloco da ficha de atendimento (documento 08, item 45).",
+    "autosaved": false,
+    "createdAt": "2026-11-29T03:18:00.556Z",
+    "updatedAt": "2026-11-29T03:18:00.556Z"
+  }
+}

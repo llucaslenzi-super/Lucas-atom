@@ -1,0 +1,360 @@
+{
+  "id": "ACMNZPKHJBPp0l5b",
+  "name": "REC · Ferramenta · pre_agendar_consulta",
+  "active": true,
+  "activeVersionId": "01dc3528-680f-48ab-bc2f-702b53001693",
+  "createdAt": "2026-11-18T23:55:13.516Z",
+  "updatedAt": "2026-11-23T11:17:54.671Z",
+  "isArchived": false,
+  "versionId": "01dc3528-680f-48ab-bc2f-702b53001693",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "b0616d25-782a-41bd-ad64-815d29e2381b",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "b40146c3-5d41-41a4-a394-89f0bab9f64b",
+      "name": "Ler a oferta e a triagem",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select s.horarios_oferecidos,\n       (select t.id from recepcao.triagem t where t.sessao_id = s.id and t.protocolo = btrim($2) limit 1) as triagem_id\n  from recepcao.sessao s\n where s.id = $1::bigint;",
+        "options": {
+          "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, String($('Entrada').first().json.argumentos.protocolo_triagem || '') ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "bcb510c2-2544-437a-b8dd-aab417e9cbc8",
+      "name": "Conferir o pedido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// pre_agendar_consulta · Conferir o pedido: o protocolo e o horário precisam ser desta conversa.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-38.\nconst ent = $('Entrada').first().json;\nconst a = ent.argumentos || {};\nconst s = $input.first().json || {};\nconst lista = Array.isArray(s.horarios_oferecidos) ? s.horarios_oferecidos : [];\nconst h = lista.find((x) => x.horario_id === String(a.horario_id || '').trim()) || null;\nlet resposta = null;\nif (!s.triagem_id) resposta = { erro: 'protocolo_invalido' };\nelse if (!h || DateTime.fromISO(h.inicio) <= DateTime.now()) resposta = { erro: 'horario_indisponivel' };\nconst agora = DateTime.now().toISO();\nreturn [{ json: {\n  resposta,\n  reservar: !resposta,\n  horario: h,\n  triagem_id: Number(s.triagem_id || 0),\n  responsavel: h ? h.responsavel : '',\n  responsavel_autojur: h ? h.responsavel_autojur : '',\n  inicio: h ? h.inicio : agora,\n  fim: h ? h.fim : DateTime.now().plus({ minutes: 1 }).toISO(),\n  modalidade: h ? h.modalidade : 'presencial',\n} }];\n"
+      }
+    },
+    {
+      "id": "a7979583-bc7a-449b-b64f-727be527b574",
+      "name": "Reservar o horário",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "connectionTimeout": 20,
+          "queryReplacement": "={{ (() => { const v = $json; return [ $('Entrada').first().json.sessao_id, v.triagem_id, v.responsavel, v.inicio, v.fim, v.modalidade, v.responsavel_autojur, v.reservar, JSON.stringify($('Entrada').first().json.parametros.ferramentas.sala.eventos_que_ocupam) ]; })() }}"
+        },
+        "query": "with livre as (\n  select 1 as ok\n   where $8::boolean\n     and not exists (select 1 from recepcao.v_agenda_ocupada a\n                      where a.responsavel = $7 and a.inicio < $5::timestamptz and a.fim > $4::timestamptz)\n     and not exists (select 1 from recepcao.pre_agendamento p\n                      where p.responsavel = $3 and p.situacao in ('pendente_confirmacao', 'confirmado')\n                        and p.inicio < $5::timestamptz and p.fim > $4::timestamptz and p.triagem_id <> $2::bigint)\n     -- Sala única (Q-52): presencial só com a sala livre de reuniões do AutoJur e de outro presencial.\n     and ($6 <> 'presencial' or (\n           not exists (select 1 from recepcao.v_agenda_ocupada a, jsonb_array_elements_text($9::jsonb) as e(prefixo)\n                        where a.evento ilike e.prefixo || '%' and a.inicio < $5::timestamptz and a.fim > $4::timestamptz)\n       and not exists (select 1 from recepcao.pre_agendamento p\n                        where p.modalidade = 'presencial' and p.situacao in ('pendente_confirmacao', 'confirmado')\n                          and p.inicio < $5::timestamptz and p.fim > $4::timestamptz and p.triagem_id <> $2::bigint)))\n), anterior as (\n  update recepcao.pre_agendamento set situacao = 'cancelado', atualizada_em = now()\n   where triagem_id = $2::bigint and situacao = 'pendente_confirmacao' and exists (select 1 from livre)\n     and not (responsavel = $3 and inicio = $4::timestamptz)\n  returning id\n), nova as (\n  insert into recepcao.pre_agendamento (sessao_id, triagem_id, responsavel, inicio, fim, modalidade)\n  select $1::bigint, $2::bigint, $3, $4::timestamptz, $5::timestamptz, $6 from livre\n  on conflict do nothing\n  returning id\n)\nselect (select id from nova) as pre_agendamento_id,\n       exists (select 1 from recepcao.pre_agendamento p\n                where p.triagem_id = $2::bigint and p.responsavel = $3 and p.inicio = $4::timestamptz\n                  and p.situacao = 'pendente_confirmacao') as ja_reservado,\n       (select count(*) from anterior) as canceladas;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "33012bc9-fb43-4c61-bce7-419bbbdb2668",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// pre_agendar_consulta · Resultado: pré-agendamento pendente de confirmação pela equipe.\n// Versão 0.1, de 18/11/2026. O aviso à secretária sai depois, a partir do pré-agendamento gravado.\nconst ent = $('Entrada').first().json;\nconst pre = $('Conferir o pedido').first().json;\nif (pre.resposta) return [{ json: { resultado: pre.resposta, efeitos: {} } }];\nconst r = $input.first().json || {};\nif (!r.pre_agendamento_id && r.ja_reservado !== true) return [{ json: { resultado: { erro: 'horario_indisponivel' }, efeitos: {} } }];\nconst ini = DateTime.fromISO(pre.horario.inicio).setZone(ent.parametros.fuso);\nreturn [{ json: { resultado: { situacao: 'pendente_confirmacao', data: ini.toISODate(), hora: ini.toFormat('HH:mm'), modalidade: pre.horario.modalidade }, efeitos: {} } }];\n"
+      }
+    },
+    {
+      "id": "bca69cde-13c3-44b9-af70-06bc2190653e",
+      "name": "Sticky Note 76d8f70f",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Ferramenta · pre_agendar_consulta\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+        "color": 4,
+        "width": 160,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler a oferta e a triagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler a oferta e a triagem": {
+      "main": [
+        [
+          {
+            "node": "Conferir o pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir o pedido": {
+      "main": [
+        [
+          {
+            "node": "Reservar o horário",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reservar o horário": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "ACMNZPKHJBPp0l5b",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-18T23:55:13.517Z",
+      "updatedAt": "2026-11-18T23:55:13.517Z"
+    }
+  ],
+  "activeVersion": {
+    "versionId": "01dc3528-680f-48ab-bc2f-702b53001693",
+    "workflowId": "ACMNZPKHJBPp0l5b",
+    "nodes": [
+      {
+        "id": "b0616d25-782a-41bd-ad64-815d29e2381b",
+        "name": "Entrada",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "passthrough"
+        }
+      },
+      {
+        "id": "b40146c3-5d41-41a4-a394-89f0bab9f64b",
+        "name": "Ler a oferta e a triagem",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "select s.horarios_oferecidos,\n       (select t.id from recepcao.triagem t where t.sessao_id = s.id and t.protocolo = btrim($2) limit 1) as triagem_id\n  from recepcao.sessao s\n where s.id = $1::bigint;",
+          "options": {
+            "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, String($('Entrada').first().json.argumentos.protocolo_triagem || '') ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "bcb510c2-2544-437a-b8dd-aab417e9cbc8",
+        "name": "Conferir o pedido",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          440,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// pre_agendar_consulta · Conferir o pedido: o protocolo e o horário precisam ser desta conversa.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-38.\nconst ent = $('Entrada').first().json;\nconst a = ent.argumentos || {};\nconst s = $input.first().json || {};\nconst lista = Array.isArray(s.horarios_oferecidos) ? s.horarios_oferecidos : [];\nconst h = lista.find((x) => x.horario_id === String(a.horario_id || '').trim()) || null;\nlet resposta = null;\nif (!s.triagem_id) resposta = { erro: 'protocolo_invalido' };\nelse if (!h || DateTime.fromISO(h.inicio) <= DateTime.now()) resposta = { erro: 'horario_indisponivel' };\nconst agora = DateTime.now().toISO();\nreturn [{ json: {\n  resposta,\n  reservar: !resposta,\n  horario: h,\n  triagem_id: Number(s.triagem_id || 0),\n  responsavel: h ? h.responsavel : '',\n  responsavel_autojur: h ? h.responsavel_autojur : '',\n  inicio: h ? h.inicio : agora,\n  fim: h ? h.fim : DateTime.now().plus({ minutes: 1 }).toISO(),\n  modalidade: h ? h.modalidade : 'presencial',\n} }];\n"
+        }
+      },
+      {
+        "id": "a7979583-bc7a-449b-b64f-727be527b574",
+        "name": "Reservar o horário",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          660,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "connectionTimeout": 20,
+            "queryReplacement": "={{ (() => { const v = $json; return [ $('Entrada').first().json.sessao_id, v.triagem_id, v.responsavel, v.inicio, v.fim, v.modalidade, v.responsavel_autojur, v.reservar, JSON.stringify($('Entrada').first().json.parametros.ferramentas.sala.eventos_que_ocupam) ]; })() }}"
+          },
+          "query": "with livre as (\n  select 1 as ok\n   where $8::boolean\n     and not exists (select 1 from recepcao.v_agenda_ocupada a\n                      where a.responsavel = $7 and a.inicio < $5::timestamptz and a.fim > $4::timestamptz)\n     and not exists (select 1 from recepcao.pre_agendamento p\n                      where p.responsavel = $3 and p.situacao in ('pendente_confirmacao', 'confirmado')\n                        and p.inicio < $5::timestamptz and p.fim > $4::timestamptz and p.triagem_id <> $2::bigint)\n     -- Sala única (Q-52): presencial só com a sala livre de reuniões do AutoJur e de outro presencial.\n     and ($6 <> 'presencial' or (\n           not exists (select 1 from recepcao.v_agenda_ocupada a, jsonb_array_elements_text($9::jsonb) as e(prefixo)\n                        where a.evento ilike e.prefixo || '%' and a.inicio < $5::timestamptz and a.fim > $4::timestamptz)\n       and not exists (select 1 from recepcao.pre_agendamento p\n                        where p.modalidade = 'presencial' and p.situacao in ('pendente_confirmacao', 'confirmado')\n                          and p.inicio < $5::timestamptz and p.fim > $4::timestamptz and p.triagem_id <> $2::bigint)))\n), anterior as (\n  update recepcao.pre_agendamento set situacao = 'cancelado', atualizada_em = now()\n   where triagem_id = $2::bigint and situacao = 'pendente_confirmacao' and exists (select 1 from livre)\n     and not (responsavel = $3 and inicio = $4::timestamptz)\n  returning id\n), nova as (\n  insert into recepcao.pre_agendamento (sessao_id, triagem_id, responsavel, inicio, fim, modalidade)\n  select $1::bigint, $2::bigint, $3, $4::timestamptz, $5::timestamptz, $6 from livre\n  on conflict do nothing\n  returning id\n)\nselect (select id from nova) as pre_agendamento_id,\n       exists (select 1 from recepcao.pre_agendamento p\n                where p.triagem_id = $2::bigint and p.responsavel = $3 and p.inicio = $4::timestamptz\n                  and p.situacao = 'pendente_confirmacao') as ja_reservado,\n       (select count(*) from anterior) as canceladas;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "33012bc9-fb43-4c61-bce7-419bbbdb2668",
+        "name": "Resultado",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          880,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// pre_agendar_consulta · Resultado: pré-agendamento pendente de confirmação pela equipe.\n// Versão 0.1, de 18/11/2026. O aviso à secretária sai depois, a partir do pré-agendamento gravado.\nconst ent = $('Entrada').first().json;\nconst pre = $('Conferir o pedido').first().json;\nif (pre.resposta) return [{ json: { resultado: pre.resposta, efeitos: {} } }];\nconst r = $input.first().json || {};\nif (!r.pre_agendamento_id && r.ja_reservado !== true) return [{ json: { resultado: { erro: 'horario_indisponivel' }, efeitos: {} } }];\nconst ini = DateTime.fromISO(pre.horario.inicio).setZone(ent.parametros.fuso);\nreturn [{ json: { resultado: { situacao: 'pendente_confirmacao', data: ini.toISODate(), hora: ini.toFormat('HH:mm'), modalidade: pre.horario.modalidade }, efeitos: {} } }];\n"
+        }
+      },
+      {
+        "id": "bca69cde-13c3-44b9-af70-06bc2190653e",
+        "name": "Sticky Note 76d8f70f",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          -32,
+          -96
+        ],
+        "parameters": {
+          "content": "## REC · Ferramenta · pre_agendar_consulta\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+          "color": 4,
+          "width": 160,
+          "height": 224
+        }
+      }
+    ],
+    "connections": {
+      "Entrada": {
+        "main": [
+          [
+            {
+              "node": "Ler a oferta e a triagem",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Ler a oferta e a triagem": {
+        "main": [
+          [
+            {
+              "node": "Conferir o pedido",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Conferir o pedido": {
+        "main": [
+          [
+            {
+              "node": "Reservar o horário",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Reservar o horário": {
+        "main": [
+          [
+            {
+              "node": "Resultado",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Fábio Schramm (via MCP)",
+    "name": "Ferramenta 0.2: sala única para o presencial (Q-52)",
+    "description": "Updated nodes: Reservar o horário",
+    "autosaved": false,
+    "createdAt": "2026-11-23T11:17:54.676Z",
+    "updatedAt": "2026-11-23T11:17:54.676Z"
+  }
+}

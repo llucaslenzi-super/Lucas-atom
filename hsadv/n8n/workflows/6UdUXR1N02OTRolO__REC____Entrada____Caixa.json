@@ -1,0 +1,2048 @@
+{
+  "id": "6UdUXR1N02OTRolO",
+  "name": "REC · Entrada · Caixa",
+  "active": true,
+  "activeVersionId": "1e81cb18-9fb8-4f64-bd26-eab4d0a7b7dc",
+  "createdAt": "2026-11-27T12:05:07.329Z",
+  "updatedAt": "2026-11-29T03:22:30.333Z",
+  "isArchived": false,
+  "versionId": "1e81cb18-9fb8-4f64-bd26-eab4d0a7b7dc",
+  "triggerCount": 1,
+  "nodes": [
+    {
+      "id": "b56eddbb-aadc-4976-8a3b-e3fdce29a129",
+      "name": "Webhook da caixa",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rec-caixa-entrada",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "94c615ce-ff9f-43af-8546-79c461c17e5d"
+    },
+    {
+      "id": "768d3ff4-cdf6-4e73-badf-40fd8d3ba2fc",
+      "name": "Ler a requisição",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Caixa · Ler a requisição (documento 04, itens 3.1 e 3.11): cabeçalhos da assinatura, corpo bruto e campos da\n// mensagem do webhook do robô de atendimento do Chatwoot, assinado como os webhooks de conta. Nada é decidido aqui; a\n// assinatura é conferida no banco.\n// Versão 0.2, de 27/11/2026: o webhook passa a ser o do robô de atendimento (documento 08, item 42). Versão 0.1, de\n// 27/11/2026.\nconst item = $input.first();\nconst h = item.json.headers || {};\nlet bruto = '';\ntry {\n  bruto = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\n} catch (e) {\n  bruto = '';\n}\nlet corpo = {};\ntry { corpo = JSON.parse(bruto); } catch (e) { corpo = {}; }\nconst conversa = corpo.conversation || {};\nconst remetente = corpo.sender || {};\nconst tipo = corpo.message_type;\nreturn [{ json: {\n  assinatura: String(h['x-chatwoot-signature'] || ''),\n  momento: String(h['x-chatwoot-timestamp'] || ''),\n  entrega: String(h['x-chatwoot-delivery'] || ''),\n  corpo_bruto: bruto,\n  // Sem o corpo bruto, a assinatura nunca confere e nada segue; o campo mostra no histórico por que parou.\n  sem_corpo_bruto: !bruto,\n  evento: String(corpo.event || ''),\n  recebida: tipo === 'incoming' || tipo === 0,\n  privada: corpo.private === true,\n  de_contato: String(remetente.type || 'contact') === 'contact',\n  mensagem_id: corpo.id != null ? String(corpo.id) : '',\n  // O número da conversa nas rotas da API é o exibido no painel; o webhook o envia em display_id, e as versões\n  // atuais o repetem em id.\n  conversa_id: String(conversa.display_id ?? conversa.id ?? ''),\n  caixa_id: corpo.inbox && corpo.inbox.id != null ? Number(corpo.inbox.id) : (conversa.inbox_id != null ? Number(conversa.inbox_id) : null),\n  contato_id: remetente.id != null ? String(remetente.id) : '',\n  texto: String(corpo.content || '').trim(),\n  anexos: Array.isArray(corpo.attachments) ? corpo.attachments.length : 0,\n} }];\n"
+      }
+    },
+    {
+      "id": "a5b8e64a-7788-424f-8045-7757e0117351",
+      "name": "Conferir a assinatura",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select recepcao.conferir_assinatura_caixa($1, $2, $3) as valida;",
+        "options": {
+          "queryReplacement": "={{ [ $('Ler a requisição').first().json.momento, $('Ler a requisição').first().json.corpo_bruto, $('Ler a requisição').first().json.assinatura ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "5de341a9-3f73-45b6-94d8-c3741f38e25a",
+      "name": "Especificação",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Sn4rUKmDCX5kbxRC"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "26829c9b-7b22-4a87-a704-51a1f57e4acc",
+      "name": "Decidir",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Caixa · Decidir se segue (documento 04, itens 3.1 e 3.11): só a mensagem recebida de contato, que não é nota\n// privada, das caixas de entrada atendidas, com assinatura válida. As demais param aqui, sem resposta.\n// Versão 0.1, de 27/11/2026.\nconst r = $('Ler a requisição').first().json;\nconst valida = $('Conferir a assinatura').first().json.valida === true;\n// Sem o bloco da caixa na especificação publicada, nenhuma caixa é atendida e nada segue.\nconst caixa = $('Especificação').first().json.parametros.caixa || {};\nconst atendidas = (caixa.caixas_de_entrada_atendidas || []).map(Number);\nlet motivo = null;\nif (!valida) motivo = 'assinatura_invalida';\nelse if (r.evento !== 'message_created') motivo = 'outro_evento';\nelse if (!r.recebida || r.privada || !r.de_contato) motivo = 'nao_e_mensagem_de_contato';\nelse if (!atendidas.includes(r.caixa_id)) motivo = 'caixa_nao_atendida';\nelse if (!r.conversa_id || !r.mensagem_id || !r.contato_id) motivo = 'campos_ausentes';\n// Mensagem só com anexo fica gravada sem texto, com a origem de mídia; o recebimento de documentos entra numa etapa\n// própria e, até lá, mensagem sem texto não chega ao modelo.\nconst { corpo_bruto, ...campos } = r;\nreturn [{ json: { seguir: !motivo, motivo, ...campos, conteudo: r.texto, origem: r.anexos && !r.texto ? 'midia' : 'texto' } }];\n"
+      }
+    },
+    {
+      "id": "cd727bb9-b89e-4852-82cf-fc19d10dd30b",
+      "name": "Segue?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.seguir }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "4559350d-d42c-4f8d-acfe-181deccbfaa8",
+      "name": "Encerrar sessões inativas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with encerradas as (\n  update recepcao.sessao set encerrada_em = now(), atualizada_em = now()\n   where conversa_externa = $1 and encerrada_em is null\n     and coalesce(ultima_mensagem_em, criada_em) < now() - make_interval(hours => $2::int)\n  returning 1\n)\nselect count(*) as encerradas from encerradas;",
+        "options": {
+          "queryReplacement": "={{ [ ($('Especificação').first().json.parametros.caixa.modo === 'homologacao' ? 'teste-' : '') + 'cw-' + $('Especificação').first().json.parametros.caixa.conta_id + '-' + $('Decidir').first().json.conversa_id, $('Especificação').first().json.parametros.inatividade_horas ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "a488b563-3926-49ed-ad48-611e9038615a",
+      "name": "Gravar a mensagem",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with s as (\n  insert into recepcao.sessao (conversa_externa, contato_externo, ultima_mensagem_em)\n  values ($1, $2, now())\n  on conflict (conversa_externa) where encerrada_em is null\n  do update set ultima_mensagem_em = now(), atualizada_em = now()\n  returning id\n), m as (\n  insert into recepcao.mensagem (sessao_id, mensagem_externa, direcao, origem, conteudo)\n  select s.id, $3, 'recebida', $4, nullif($5, '') from s\n  on conflict (mensagem_externa) do nothing\n  returning id\n)\nselect (select id from s) as sessao_id, (select id from m) as mensagem_id;",
+        "options": {
+          "queryReplacement": "={{ [ ($('Especificação').first().json.parametros.caixa.modo === 'homologacao' ? 'teste-' : '') + 'cw-' + $('Especificação').first().json.parametros.caixa.conta_id + '-' + $('Decidir').first().json.conversa_id, ($('Especificação').first().json.parametros.caixa.modo === 'homologacao' ? 'teste-' : '') + 'cw-' + $('Decidir').first().json.contato_id, 'cw-' + $('Decidir').first().json.mensagem_id, $('Decidir').first().json.origem, $('Decidir').first().json.conteudo ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "0390b7c7-d8f7-4d3a-8620-543af48971dc",
+      "name": "Mensagem nova?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.mensagem_id != null }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "95c6a327-7d77-434d-a7fb-227b594c3e27",
+      "name": "Janela de silêncio",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ $('Especificação').first().json.parametros.agregacao_segundos }}",
+        "unit": "seconds"
+      },
+      "webhookId": "07326386-bd35-42a2-b30d-5d0a2a6c4543"
+    },
+    {
+      "id": "82298346-bbde-4ed1-8859-93f7932a7b63",
+      "name": "Mensagem mais nova?",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select exists (select 1 from recepcao.mensagem where sessao_id = $1::bigint and direcao = 'recebida' and id > $2::bigint) as mais_nova,\n       exists (select 1 from recepcao.mensagem where sessao_id = $1::bigint and direcao = 'recebida' and processada_em is null) as pendentes;",
+        "options": {
+          "queryReplacement": "={{ [ $('Gravar a mensagem').first().json.sessao_id, $('Gravar a mensagem').first().json.mensagem_id ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "3f645d0e-3126-4845-b715-d993f89c47f7",
+      "name": "É a última?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !$json.mais_nova && $json.pendentes }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "eb2a945b-fa55-4265-b1dd-1a14aa6d9a45",
+      "name": "Conversa no Chatwoot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2860,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Especificação').first().json.parametros.caixa.endereco_da_api.replace(/\\/+$/, '') + '/api/v1/accounts/' + $('Especificação').first().json.parametros.caixa.conta_id + '/conversations/' + $('Decidir').first().json.conversa_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "JIcHRPIKgaEXxhDq",
+          "name": "Chatwoot - Assistente"
+        }
+      }
+    },
+    {
+      "id": "a8049004-f3fd-4ffd-a566-2b70ceedccdb",
+      "name": "Atribuição",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Caixa · Atribuição (documento 04, itens 3.1 e 3.11): lê a conversa no Chatwoot, com o token do robô de atendimento.\n// Com o robô ligado à caixa de entrada, a conversa pendente está com ele; aberta, está com a equipe, que pode\n// devolvê-la ao robô voltando-a a pendente. Atribuída a pessoa ou a equipe, também está com a equipe. No modo copiloto,\n// em que a equipe sempre responde e o robô só sugere, a situação não conta, só a atribuição. A conversa pendente, sem\n// pessoa nem equipe, conta como devolvida ao robô fora do copiloto. Falhando a leitura, nada é decidido. O telefone vem\n// do contato da conversa.\n// Versão 0.3, de 27/11/2026: o Chatwoot registra o próprio robô como responsável pela conversa pendente, com o tipo\n// de responsável AgentBot, o que não conta como atribuição à equipe (primeiro teste pela caixa, documento 08, item 43).\n// Versão 0.2, de 27/11/2026: robô de atendimento do Chatwoot no lugar do usuário próprio do assistente (documento 08,\n// item 42). Versão 0.1, de 27/11/2026.\nconst c = $input.first().json || {};\nconst d = $('Decidir').first().json;\nconst caixa = $('Especificação').first().json.parametros.caixa || {};\nconst erro = Boolean(c.error);\nconst meta = c.meta || {};\nconst doRobo = meta.assignee_type === 'AgentBot' || (meta.assignee && meta.assignee.type === 'agent_bot');\nconst responsavel = !doRobo && meta.assignee && meta.assignee.id != null ? Number(meta.assignee.id) : null;\nconst equipe = meta.team && meta.team.id != null ? Number(meta.team.id) : null;\nconst situacao = String(c.status || '');\nconst comPessoaOuEquipe = responsavel != null || equipe != null;\nconst copiloto = caixa.modo === 'copiloto';\nconst atribuida = !erro && (copiloto ? comPessoaOuEquipe : comPessoaOuEquipe || situacao !== 'pending');\nconst devolvida = !erro && !copiloto && situacao === 'pending' && !comPessoaOuEquipe;\nconst telefone = String((meta.sender && meta.sender.phone_number) || '').replace(/\\D/g, '');\nreturn [{ json: { atribuida, devolvida, situacao, erro_leitura: erro, telefone, conversa_id: d.conversa_id, contato_id: d.contato_id } }];\n"
+      }
+    },
+    {
+      "id": "10998e28-a7f9-4b27-bfd7-dc0179863ff3",
+      "name": "Marcar atribuição",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        3300,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with u as (\n  update recepcao.sessao set atribuida_a_humano = $2::boolean, atualizada_em = now()\n   where id = $1::bigint and atribuida_a_humano <> $2::boolean and ($2::boolean or $3::boolean)\n  returning 1\n)\nselect (select count(*) from u) as alteradas;",
+        "options": {
+          "queryReplacement": "={{ [ $('Gravar a mensagem').first().json.sessao_id, $('Atribuição').first().json.atribuida, $('Atribuição').first().json.devolvida ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "7a276a92-c66f-40ac-9d3b-4ff4f2fe653c",
+      "name": "Com o agente?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3520,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !$('Atribuição').first().json.atribuida && !$('Atribuição').first().json.erro_leitura }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "c7b6b2af-4fe7-49df-8a42-ab1abc95b294",
+      "name": "Preparar o núcleo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3740,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Chamada do núcleo em modo de reprocessamento: responde a todas as mensagens ainda não processadas da conversa.\nconst d = $('Decidir').first().json;\nconst a = $('Atribuição').first().json;\nconst caixa = $('Especificação').first().json.parametros.caixa;\n// Em homologação, só a caixa de teste é atendida, e as conversas dela levam o prefixo das conversas de teste.\nconst prefixo = caixa.modo === 'homologacao' ? 'teste-' : '';\nreturn [{ json: {\n  conversa_externa: prefixo + 'cw-' + caixa.conta_id + '-' + d.conversa_id,\n  contato_externo: prefixo + 'cw-' + d.contato_id,\n  telefone: a.telefone,\n  mensagens: [],\n  reprocessar: true,\n  simular_ferramentas: false,\n} }];"
+      }
+    },
+    {
+      "id": "2f5dbee6-9165-4b27-a623-fd5e6e012ca0",
+      "name": "Núcleo",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        3960,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "6h8pcaxmlHh3wt48"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "48f82f9f-6f8e-4e6d-b9c9-2f7601a7fe82",
+      "name": "Preparar o envio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4180,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Entrada do envio: a saída do núcleo, a conversa e os parâmetros da caixa.\nconst s = $('Núcleo').first().json;\nreturn [{ json: {\n  conversa_id: $('Decidir').first().json.conversa_id,\n  resultado: s.resultado,\n  resposta: s.resposta,\n  transferida: s.transferida === true,\n  motivos: s.motivos || [],\n  pendentes: Number(s.pendentes || 0),\n  caixa: $('Especificação').first().json.parametros.caixa,\n} }];"
+      }
+    },
+    {
+      "id": "8b551811-3cd5-46cd-a593-aa3130eba7cb",
+      "name": "Envio",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        4400,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "3pa2cE3hB8qf7rmz"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "767be1e6-a71f-465b-b147-9d2b10d67900",
+      "name": "Mensagens pendentes?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4620,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Preparar o envio').first().json.pendentes > 0 && $('Preparar o envio').first().json.resultado !== 'ocupada' }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "6e8709df-5e3d-43a1-a491-3f3a9dd21b70",
+      "name": "Preparar a nova rodada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4840,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Chamada do núcleo em modo de reprocessamento: responde a todas as mensagens ainda não processadas da conversa.\nconst d = $('Decidir').first().json;\nconst a = $('Atribuição').first().json;\nconst caixa = $('Especificação').first().json.parametros.caixa;\n// Em homologação, só a caixa de teste é atendida, e as conversas dela levam o prefixo das conversas de teste.\nconst prefixo = caixa.modo === 'homologacao' ? 'teste-' : '';\nreturn [{ json: {\n  conversa_externa: prefixo + 'cw-' + caixa.conta_id + '-' + d.conversa_id,\n  contato_externo: prefixo + 'cw-' + d.contato_id,\n  telefone: a.telefone,\n  mensagens: [],\n  reprocessar: true,\n  simular_ferramentas: false,\n} }];"
+      }
+    },
+    {
+      "id": "19485543-54b4-4081-af7f-e0a592312cbe",
+      "name": "Núcleo, nova rodada",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        5060,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "6h8pcaxmlHh3wt48"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "80040a54-a163-452d-87ba-990f2ca4cbaf",
+      "name": "Preparar o envio da nova rodada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5280,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Entrada do envio: a saída do núcleo, a conversa e os parâmetros da caixa.\nconst s = $('Núcleo, nova rodada').first().json;\nreturn [{ json: {\n  conversa_id: $('Decidir').first().json.conversa_id,\n  resultado: s.resultado,\n  resposta: s.resposta,\n  transferida: s.transferida === true,\n  motivos: s.motivos || [],\n  pendentes: Number(s.pendentes || 0),\n  caixa: $('Especificação').first().json.parametros.caixa,\n} }];"
+      }
+    },
+    {
+      "id": "060c947f-5d3e-4223-a781-7637ed3bbb82",
+      "name": "Envio da nova rodada",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        5500,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "3pa2cE3hB8qf7rmz"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "e8b25a68-d99b-4f92-8ebd-49042fa844ce",
+      "name": "Sticky Note 626f277e",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Entrada · Caixa\n\nRecebe o webhook do robô de atendimento do Chatwoot, confere a assinatura no banco, filtra a mensagem do contato, grava na chegada, espera a janela de silêncio, confere a atribuição da conversa, chama o núcleo e o envio e, no turno que terminou em transferência, a ficha de atendimento, sem esperar (documento 04, itens 3.1, 3.2, 3.9 e 3.11). Gerado por agente/n8n/montar-caixa.js; não editar à mão.",
+        "color": 4,
+        "width": 608,
+        "height": 224
+      }
+    },
+    {
+      "id": "5835760f-acd2-4414-9021-1475957a6c37",
+      "name": "Mensagem de contato?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c0a1f3e2-5b7d-4e19-9a3c-2f6b8d4e1a70",
+              "leftValue": "={{ $json.evento === 'message_created' && $json.recebida && !$json.privada && $json.de_contato }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "83cf0bb5-7a90-46af-880d-6b16f64c0c8f",
+      "name": "Preparar a ficha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4620,
+        220
+      ],
+      "parameters": {
+        "jsCode": "// Pedido da ficha de atendimento (documento 04, item 3.9; documento 08, item 45).\nconst s = $('Núcleo').first().json;\nconst e = $('Preparar o envio').first().json;\nconst transferida = e.transferida === true && ['enviado', 'transferido', 'barrado', 'degradado'].includes(e.resultado);\nconst semModelo = Number((s.uso && s.uso.chamadas) || 0) === 0 && e.resultado === 'transferido';\nif (!transferida || semModelo || (e.motivos || []).includes('teto_de_gasto')) return [];\nreturn [{ json: {\n  sessao_id: s.sessao_id,\n  turno_id: s.turno_id || null,\n  conversa_id: e.conversa_id,\n  resultado: e.resultado,\n  resposta: e.resposta,\n  contexto: s.contexto,\n  ferramentas: (s.ferramentas || []).map((c) => ({ nome: c.nome, entrada: c.entrada })),\n} }];",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "4f3bf098-61a7-4196-9084-7c9a3010e25f",
+      "name": "Ficha",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        4840,
+        220
+      ],
+      "parameters": {
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        },
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "LgV1pwoTzM1zjZfq"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "19a8f9b3-4cf3-4071-a6cc-7bceb9d370b0",
+      "name": "Preparar a ficha da nova rodada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Pedido da ficha de atendimento (documento 04, item 3.9; documento 08, item 45).\nconst s = $('Núcleo, nova rodada').first().json;\nconst e = $('Preparar o envio da nova rodada').first().json;\nconst transferida = e.transferida === true && ['enviado', 'transferido', 'barrado', 'degradado'].includes(e.resultado);\nconst semModelo = Number((s.uso && s.uso.chamadas) || 0) === 0 && e.resultado === 'transferido';\nif (!transferida || semModelo || (e.motivos || []).includes('teto_de_gasto')) return [];\nreturn [{ json: {\n  sessao_id: s.sessao_id,\n  turno_id: s.turno_id || null,\n  conversa_id: e.conversa_id,\n  resultado: e.resultado,\n  resposta: e.resposta,\n  contexto: s.contexto,\n  ferramentas: (s.ferramentas || []).map((c) => ({ nome: c.nome, entrada: c.entrada })),\n} }];",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "40f4e8c2-1baa-4a2d-9eea-2ef85aedfd30",
+      "name": "Ficha da nova rodada",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        5940,
+        0
+      ],
+      "parameters": {
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        },
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "LgV1pwoTzM1zjZfq"
+        }
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Webhook da caixa": {
+      "main": [
+        [
+          {
+            "node": "Ler a requisição",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir a assinatura": {
+      "main": [
+        [
+          {
+            "node": "Especificação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Especificação": {
+      "main": [
+        [
+          {
+            "node": "Decidir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decidir": {
+      "main": [
+        [
+          {
+            "node": "Segue?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Segue?": {
+      "main": [
+        [
+          {
+            "node": "Encerrar sessões inativas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encerrar sessões inativas": {
+      "main": [
+        [
+          {
+            "node": "Gravar a mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar a mensagem": {
+      "main": [
+        [
+          {
+            "node": "Mensagem nova?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensagem nova?": {
+      "main": [
+        [
+          {
+            "node": "Janela de silêncio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Janela de silêncio": {
+      "main": [
+        [
+          {
+            "node": "Mensagem mais nova?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensagem mais nova?": {
+      "main": [
+        [
+          {
+            "node": "É a última?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "É a última?": {
+      "main": [
+        [
+          {
+            "node": "Conversa no Chatwoot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conversa no Chatwoot": {
+      "main": [
+        [
+          {
+            "node": "Atribuição",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atribuição": {
+      "main": [
+        [
+          {
+            "node": "Marcar atribuição",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar atribuição": {
+      "main": [
+        [
+          {
+            "node": "Com o agente?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Com o agente?": {
+      "main": [
+        [
+          {
+            "node": "Preparar o núcleo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar o núcleo": {
+      "main": [
+        [
+          {
+            "node": "Núcleo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Núcleo": {
+      "main": [
+        [
+          {
+            "node": "Preparar o envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar o envio": {
+      "main": [
+        [
+          {
+            "node": "Envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envio": {
+      "main": [
+        [
+          {
+            "node": "Mensagens pendentes?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Preparar a ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensagens pendentes?": {
+      "main": [
+        [
+          {
+            "node": "Preparar a nova rodada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar a nova rodada": {
+      "main": [
+        [
+          {
+            "node": "Núcleo, nova rodada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Núcleo, nova rodada": {
+      "main": [
+        [
+          {
+            "node": "Preparar o envio da nova rodada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar o envio da nova rodada": {
+      "main": [
+        [
+          {
+            "node": "Envio da nova rodada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler a requisição": {
+      "main": [
+        [
+          {
+            "node": "Mensagem de contato?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensagem de contato?": {
+      "main": [
+        [
+          {
+            "node": "Conferir a assinatura",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar a ficha": {
+      "main": [
+        [
+          {
+            "node": "Ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envio da nova rodada": {
+      "main": [
+        [
+          {
+            "node": "Preparar a ficha da nova rodada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar a ficha da nova rodada": {
+      "main": [
+        [
+          {
+            "node": "Ficha da nova rodada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "6UdUXR1N02OTRolO",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-27T12:05:07.345Z",
+      "updatedAt": "2026-11-27T12:05:07.345Z"
+    }
+  ],
+  "activeVersion": {
+    "versionId": "1e81cb18-9fb8-4f64-bd26-eab4d0a7b7dc",
+    "workflowId": "6UdUXR1N02OTRolO",
+    "nodes": [
+      {
+        "id": "b56eddbb-aadc-4976-8a3b-e3fdce29a129",
+        "name": "Webhook da caixa",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "rec-caixa-entrada",
+          "responseMode": "onReceived",
+          "options": {
+            "rawBody": true
+          }
+        },
+        "webhookId": "94c615ce-ff9f-43af-8546-79c461c17e5d"
+      },
+      {
+        "id": "768d3ff4-cdf6-4e73-badf-40fd8d3ba2fc",
+        "name": "Ler a requisição",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// Caixa · Ler a requisição (documento 04, itens 3.1 e 3.11): cabeçalhos da assinatura, corpo bruto e campos da\n// mensagem do webhook do robô de atendimento do Chatwoot, assinado como os webhooks de conta. Nada é decidido aqui; a\n// assinatura é conferida no banco.\n// Versão 0.2, de 27/11/2026: o webhook passa a ser o do robô de atendimento (documento 08, item 42). Versão 0.1, de\n// 27/11/2026.\nconst item = $input.first();\nconst h = item.json.headers || {};\nlet bruto = '';\ntry {\n  bruto = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\n} catch (e) {\n  bruto = '';\n}\nlet corpo = {};\ntry { corpo = JSON.parse(bruto); } catch (e) { corpo = {}; }\nconst conversa = corpo.conversation || {};\nconst remetente = corpo.sender || {};\nconst tipo = corpo.message_type;\nreturn [{ json: {\n  assinatura: String(h['x-chatwoot-signature'] || ''),\n  momento: String(h['x-chatwoot-timestamp'] || ''),\n  entrega: String(h['x-chatwoot-delivery'] || ''),\n  corpo_bruto: bruto,\n  // Sem o corpo bruto, a assinatura nunca confere e nada segue; o campo mostra no histórico por que parou.\n  sem_corpo_bruto: !bruto,\n  evento: String(corpo.event || ''),\n  recebida: tipo === 'incoming' || tipo === 0,\n  privada: corpo.private === true,\n  de_contato: String(remetente.type || 'contact') === 'contact',\n  mensagem_id: corpo.id != null ? String(corpo.id) : '',\n  // O número da conversa nas rotas da API é o exibido no painel; o webhook o envia em display_id, e as versões\n  // atuais o repetem em id.\n  conversa_id: String(conversa.display_id ?? conversa.id ?? ''),\n  caixa_id: corpo.inbox && corpo.inbox.id != null ? Number(corpo.inbox.id) : (conversa.inbox_id != null ? Number(conversa.inbox_id) : null),\n  contato_id: remetente.id != null ? String(remetente.id) : '',\n  texto: String(corpo.content || '').trim(),\n  anexos: Array.isArray(corpo.attachments) ? corpo.attachments.length : 0,\n} }];\n"
+        }
+      },
+      {
+        "id": "a5b8e64a-7788-424f-8045-7757e0117351",
+        "name": "Conferir a assinatura",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          660,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "select recepcao.conferir_assinatura_caixa($1, $2, $3) as valida;",
+          "options": {
+            "queryReplacement": "={{ [ $('Ler a requisição').first().json.momento, $('Ler a requisição').first().json.corpo_bruto, $('Ler a requisição').first().json.assinatura ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "5de341a9-3f73-45b6-94d8-c3741f38e25a",
+        "name": "Especificação",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          880,
+          0
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "Sn4rUKmDCX5kbxRC"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "26829c9b-7b22-4a87-a704-51a1f57e4acc",
+        "name": "Decidir",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1100,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// Caixa · Decidir se segue (documento 04, itens 3.1 e 3.11): só a mensagem recebida de contato, que não é nota\n// privada, das caixas de entrada atendidas, com assinatura válida. As demais param aqui, sem resposta.\n// Versão 0.1, de 27/11/2026.\nconst r = $('Ler a requisição').first().json;\nconst valida = $('Conferir a assinatura').first().json.valida === true;\n// Sem o bloco da caixa na especificação publicada, nenhuma caixa é atendida e nada segue.\nconst caixa = $('Especificação').first().json.parametros.caixa || {};\nconst atendidas = (caixa.caixas_de_entrada_atendidas || []).map(Number);\nlet motivo = null;\nif (!valida) motivo = 'assinatura_invalida';\nelse if (r.evento !== 'message_created') motivo = 'outro_evento';\nelse if (!r.recebida || r.privada || !r.de_contato) motivo = 'nao_e_mensagem_de_contato';\nelse if (!atendidas.includes(r.caixa_id)) motivo = 'caixa_nao_atendida';\nelse if (!r.conversa_id || !r.mensagem_id || !r.contato_id) motivo = 'campos_ausentes';\n// Mensagem só com anexo fica gravada sem texto, com a origem de mídia; o recebimento de documentos entra numa etapa\n// própria e, até lá, mensagem sem texto não chega ao modelo.\nconst { corpo_bruto, ...campos } = r;\nreturn [{ json: { seguir: !motivo, motivo, ...campos, conteudo: r.texto, origem: r.anexos && !r.texto ? 'midia' : 'texto' } }];\n"
+        }
+      },
+      {
+        "id": "cd727bb9-b89e-4852-82cf-fc19d10dd30b",
+        "name": "Segue?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1320,
+          0
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $json.seguir }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "4559350d-d42c-4f8d-acfe-181deccbfaa8",
+        "name": "Encerrar sessões inativas",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          1540,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "with encerradas as (\n  update recepcao.sessao set encerrada_em = now(), atualizada_em = now()\n   where conversa_externa = $1 and encerrada_em is null\n     and coalesce(ultima_mensagem_em, criada_em) < now() - make_interval(hours => $2::int)\n  returning 1\n)\nselect count(*) as encerradas from encerradas;",
+          "options": {
+            "queryReplacement": "={{ [ ($('Especificação').first().json.parametros.caixa.modo === 'homologacao' ? 'teste-' : '') + 'cw-' + $('Especificação').first().json.parametros.caixa.conta_id + '-' + $('Decidir').first().json.conversa_id, $('Especificação').first().json.parametros.inatividade_horas ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "a488b563-3926-49ed-ad48-611e9038615a",
+        "name": "Gravar a mensagem",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          1760,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "with s as (\n  insert into recepcao.sessao (conversa_externa, contato_externo, ultima_mensagem_em)\n  values ($1, $2, now())\n  on conflict (conversa_externa) where encerrada_em is null\n  do update set ultima_mensagem_em = now(), atualizada_em = now()\n  returning id\n), m as (\n  insert into recepcao.mensagem (sessao_id, mensagem_externa, direcao, origem, conteudo)\n  select s.id, $3, 'recebida', $4, nullif($5, '') from s\n  on conflict (mensagem_externa) do nothing\n  returning id\n)\nselect (select id from s) as sessao_id, (select id from m) as mensagem_id;",
+          "options": {
+            "queryReplacement": "={{ [ ($('Especificação').first().json.parametros.caixa.modo === 'homologacao' ? 'teste-' : '') + 'cw-' + $('Especificação').first().json.parametros.caixa.conta_id + '-' + $('Decidir').first().json.conversa_id, ($('Especificação').first().json.parametros.caixa.modo === 'homologacao' ? 'teste-' : '') + 'cw-' + $('Decidir').first().json.contato_id, 'cw-' + $('Decidir').first().json.mensagem_id, $('Decidir').first().json.origem, $('Decidir').first().json.conteudo ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "0390b7c7-d8f7-4d3a-8620-543af48971dc",
+        "name": "Mensagem nova?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1980,
+          0
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $json.mensagem_id != null }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "95c6a327-7d77-434d-a7fb-227b594c3e27",
+        "name": "Janela de silêncio",
+        "type": "n8n-nodes-base.wait",
+        "typeVersion": 1.1,
+        "position": [
+          2200,
+          0
+        ],
+        "parameters": {
+          "resume": "timeInterval",
+          "amount": "={{ $('Especificação').first().json.parametros.agregacao_segundos }}",
+          "unit": "seconds"
+        },
+        "webhookId": "07326386-bd35-42a2-b30d-5d0a2a6c4543"
+      },
+      {
+        "id": "82298346-bbde-4ed1-8859-93f7932a7b63",
+        "name": "Mensagem mais nova?",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          2420,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "select exists (select 1 from recepcao.mensagem where sessao_id = $1::bigint and direcao = 'recebida' and id > $2::bigint) as mais_nova,\n       exists (select 1 from recepcao.mensagem where sessao_id = $1::bigint and direcao = 'recebida' and processada_em is null) as pendentes;",
+          "options": {
+            "queryReplacement": "={{ [ $('Gravar a mensagem').first().json.sessao_id, $('Gravar a mensagem').first().json.mensagem_id ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "3f645d0e-3126-4845-b715-d993f89c47f7",
+        "name": "É a última?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          2640,
+          0
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ !$json.mais_nova && $json.pendentes }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "eb2a945b-fa55-4265-b1dd-1a14aa6d9a45",
+        "name": "Conversa no Chatwoot",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          2860,
+          0
+        ],
+        "parameters": {
+          "method": "GET",
+          "url": "={{ $('Especificação').first().json.parametros.caixa.endereco_da_api.replace(/\\/+$/, '') + '/api/v1/accounts/' + $('Especificação').first().json.parametros.caixa.conta_id + '/conversations/' + $('Decidir').first().json.conversa_id }}",
+          "authentication": "genericCredentialType",
+          "genericAuthType": "httpHeaderAuth",
+          "options": {
+            "timeout": 20000
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
+        "onError": "continueRegularOutput",
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "JIcHRPIKgaEXxhDq",
+            "name": "Chatwoot - Assistente"
+          }
+        }
+      },
+      {
+        "id": "a8049004-f3fd-4ffd-a566-2b70ceedccdb",
+        "name": "Atribuição",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          3080,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// Caixa · Atribuição (documento 04, itens 3.1 e 3.11): lê a conversa no Chatwoot, com o token do robô de atendimento.\n// Com o robô ligado à caixa de entrada, a conversa pendente está com ele; aberta, está com a equipe, que pode\n// devolvê-la ao robô voltando-a a pendente. Atribuída a pessoa ou a equipe, também está com a equipe. No modo copiloto,\n// em que a equipe sempre responde e o robô só sugere, a situação não conta, só a atribuição. A conversa pendente, sem\n// pessoa nem equipe, conta como devolvida ao robô fora do copiloto. Falhando a leitura, nada é decidido. O telefone vem\n// do contato da conversa.\n// Versão 0.3, de 27/11/2026: o Chatwoot registra o próprio robô como responsável pela conversa pendente, com o tipo\n// de responsável AgentBot, o que não conta como atribuição à equipe (primeiro teste pela caixa, documento 08, item 43).\n// Versão 0.2, de 27/11/2026: robô de atendimento do Chatwoot no lugar do usuário próprio do assistente (documento 08,\n// item 42). Versão 0.1, de 27/11/2026.\nconst c = $input.first().json || {};\nconst d = $('Decidir').first().json;\nconst caixa = $('Especificação').first().json.parametros.caixa || {};\nconst erro = Boolean(c.error);\nconst meta = c.meta || {};\nconst doRobo = meta.assignee_type === 'AgentBot' || (meta.assignee && meta.assignee.type === 'agent_bot');\nconst responsavel = !doRobo && meta.assignee && meta.assignee.id != null ? Number(meta.assignee.id) : null;\nconst equipe = meta.team && meta.team.id != null ? Number(meta.team.id) : null;\nconst situacao = String(c.status || '');\nconst comPessoaOuEquipe = responsavel != null || equipe != null;\nconst copiloto = caixa.modo === 'copiloto';\nconst atribuida = !erro && (copiloto ? comPessoaOuEquipe : comPessoaOuEquipe || situacao !== 'pending');\nconst devolvida = !erro && !copiloto && situacao === 'pending' && !comPessoaOuEquipe;\nconst telefone = String((meta.sender && meta.sender.phone_number) || '').replace(/\\D/g, '');\nreturn [{ json: { atribuida, devolvida, situacao, erro_leitura: erro, telefone, conversa_id: d.conversa_id, contato_id: d.contato_id } }];\n"
+        }
+      },
+      {
+        "id": "10998e28-a7f9-4b27-bfd7-dc0179863ff3",
+        "name": "Marcar atribuição",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          3300,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "with u as (\n  update recepcao.sessao set atribuida_a_humano = $2::boolean, atualizada_em = now()\n   where id = $1::bigint and atribuida_a_humano <> $2::boolean and ($2::boolean or $3::boolean)\n  returning 1\n)\nselect (select count(*) from u) as alteradas;",
+          "options": {
+            "queryReplacement": "={{ [ $('Gravar a mensagem').first().json.sessao_id, $('Atribuição').first().json.atribuida, $('Atribuição').first().json.devolvida ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "7a276a92-c66f-40ac-9d3b-4ff4f2fe653c",
+        "name": "Com o agente?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          3520,
+          0
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ !$('Atribuição').first().json.atribuida && !$('Atribuição').first().json.erro_leitura }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "c7b6b2af-4fe7-49df-8a42-ab1abc95b294",
+        "name": "Preparar o núcleo",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          3740,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// Chamada do núcleo em modo de reprocessamento: responde a todas as mensagens ainda não processadas da conversa.\nconst d = $('Decidir').first().json;\nconst a = $('Atribuição').first().json;\nconst caixa = $('Especificação').first().json.parametros.caixa;\n// Em homologação, só a caixa de teste é atendida, e as conversas dela levam o prefixo das conversas de teste.\nconst prefixo = caixa.modo === 'homologacao' ? 'teste-' : '';\nreturn [{ json: {\n  conversa_externa: prefixo + 'cw-' + caixa.conta_id + '-' + d.conversa_id,\n  contato_externo: prefixo + 'cw-' + d.contato_id,\n  telefone: a.telefone,\n  mensagens: [],\n  reprocessar: true,\n  simular_ferramentas: false,\n} }];"
+        }
+      },
+      {
+        "id": "2f5dbee6-9165-4b27-a623-fd5e6e012ca0",
+        "name": "Núcleo",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          3960,
+          0
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "6h8pcaxmlHh3wt48"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "48f82f9f-6f8e-4e6d-b9c9-2f7601a7fe82",
+        "name": "Preparar o envio",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          4180,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// Entrada do envio: a saída do núcleo, a conversa e os parâmetros da caixa.\nconst s = $('Núcleo').first().json;\nreturn [{ json: {\n  conversa_id: $('Decidir').first().json.conversa_id,\n  resultado: s.resultado,\n  resposta: s.resposta,\n  transferida: s.transferida === true,\n  motivos: s.motivos || [],\n  pendentes: Number(s.pendentes || 0),\n  caixa: $('Especificação').first().json.parametros.caixa,\n} }];"
+        }
+      },
+      {
+        "id": "8b551811-3cd5-46cd-a593-aa3130eba7cb",
+        "name": "Envio",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          4400,
+          0
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "3pa2cE3hB8qf7rmz"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "767be1e6-a71f-465b-b147-9d2b10d67900",
+        "name": "Mensagens pendentes?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          4620,
+          0
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $('Preparar o envio').first().json.pendentes > 0 && $('Preparar o envio').first().json.resultado !== 'ocupada' }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "6e8709df-5e3d-43a1-a491-3f3a9dd21b70",
+        "name": "Preparar a nova rodada",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          4840,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// Chamada do núcleo em modo de reprocessamento: responde a todas as mensagens ainda não processadas da conversa.\nconst d = $('Decidir').first().json;\nconst a = $('Atribuição').first().json;\nconst caixa = $('Especificação').first().json.parametros.caixa;\n// Em homologação, só a caixa de teste é atendida, e as conversas dela levam o prefixo das conversas de teste.\nconst prefixo = caixa.modo === 'homologacao' ? 'teste-' : '';\nreturn [{ json: {\n  conversa_externa: prefixo + 'cw-' + caixa.conta_id + '-' + d.conversa_id,\n  contato_externo: prefixo + 'cw-' + d.contato_id,\n  telefone: a.telefone,\n  mensagens: [],\n  reprocessar: true,\n  simular_ferramentas: false,\n} }];"
+        }
+      },
+      {
+        "id": "19485543-54b4-4081-af7f-e0a592312cbe",
+        "name": "Núcleo, nova rodada",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          5060,
+          0
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "6h8pcaxmlHh3wt48"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "80040a54-a163-452d-87ba-990f2ca4cbaf",
+        "name": "Preparar o envio da nova rodada",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          5280,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// Entrada do envio: a saída do núcleo, a conversa e os parâmetros da caixa.\nconst s = $('Núcleo, nova rodada').first().json;\nreturn [{ json: {\n  conversa_id: $('Decidir').first().json.conversa_id,\n  resultado: s.resultado,\n  resposta: s.resposta,\n  transferida: s.transferida === true,\n  motivos: s.motivos || [],\n  pendentes: Number(s.pendentes || 0),\n  caixa: $('Especificação').first().json.parametros.caixa,\n} }];"
+        }
+      },
+      {
+        "id": "060c947f-5d3e-4223-a781-7637ed3bbb82",
+        "name": "Envio da nova rodada",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          5500,
+          0
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "3pa2cE3hB8qf7rmz"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "e8b25a68-d99b-4f92-8ebd-49042fa844ce",
+        "name": "Sticky Note 626f277e",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          -32,
+          -96
+        ],
+        "parameters": {
+          "content": "## REC · Entrada · Caixa\n\nRecebe o webhook do robô de atendimento do Chatwoot, confere a assinatura no banco, filtra a mensagem do contato, grava na chegada, espera a janela de silêncio, confere a atribuição da conversa, chama o núcleo e o envio e, no turno que terminou em transferência, a ficha de atendimento, sem esperar (documento 04, itens 3.1, 3.2, 3.9 e 3.11). Gerado por agente/n8n/montar-caixa.js; não editar à mão.",
+          "color": 4,
+          "width": 608,
+          "height": 224
+        }
+      },
+      {
+        "id": "5835760f-acd2-4414-9021-1475957a6c37",
+        "name": "Mensagem de contato?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          440,
+          0
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "c0a1f3e2-5b7d-4e19-9a3c-2f6b8d4e1a70",
+                "leftValue": "={{ $json.evento === 'message_created' && $json.recebida && !$json.privada && $json.de_contato }}",
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                },
+                "rightValue": ""
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "83cf0bb5-7a90-46af-880d-6b16f64c0c8f",
+        "name": "Preparar a ficha",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          4620,
+          220
+        ],
+        "parameters": {
+          "jsCode": "// Pedido da ficha de atendimento (documento 04, item 3.9; documento 08, item 45).\nconst s = $('Núcleo').first().json;\nconst e = $('Preparar o envio').first().json;\nconst transferida = e.transferida === true && ['enviado', 'transferido', 'barrado', 'degradado'].includes(e.resultado);\nconst semModelo = Number((s.uso && s.uso.chamadas) || 0) === 0 && e.resultado === 'transferido';\nif (!transferida || semModelo || (e.motivos || []).includes('teto_de_gasto')) return [];\nreturn [{ json: {\n  sessao_id: s.sessao_id,\n  turno_id: s.turno_id || null,\n  conversa_id: e.conversa_id,\n  resultado: e.resultado,\n  resposta: e.resposta,\n  contexto: s.contexto,\n  ferramentas: (s.ferramentas || []).map((c) => ({ nome: c.nome, entrada: c.entrada })),\n} }];",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "4f3bf098-61a7-4196-9084-7c9a3010e25f",
+        "name": "Ficha",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          4840,
+          220
+        ],
+        "parameters": {
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": false
+          },
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "LgV1pwoTzM1zjZfq"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "19a8f9b3-4cf3-4071-a6cc-7bceb9d370b0",
+        "name": "Preparar a ficha da nova rodada",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          5720,
+          0
+        ],
+        "parameters": {
+          "jsCode": "// Pedido da ficha de atendimento (documento 04, item 3.9; documento 08, item 45).\nconst s = $('Núcleo, nova rodada').first().json;\nconst e = $('Preparar o envio da nova rodada').first().json;\nconst transferida = e.transferida === true && ['enviado', 'transferido', 'barrado', 'degradado'].includes(e.resultado);\nconst semModelo = Number((s.uso && s.uso.chamadas) || 0) === 0 && e.resultado === 'transferido';\nif (!transferida || semModelo || (e.motivos || []).includes('teto_de_gasto')) return [];\nreturn [{ json: {\n  sessao_id: s.sessao_id,\n  turno_id: s.turno_id || null,\n  conversa_id: e.conversa_id,\n  resultado: e.resultado,\n  resposta: e.resposta,\n  contexto: s.contexto,\n  ferramentas: (s.ferramentas || []).map((c) => ({ nome: c.nome, entrada: c.entrada })),\n} }];",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "40f4e8c2-1baa-4a2d-9eea-2ef85aedfd30",
+        "name": "Ficha da nova rodada",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          5940,
+          0
+        ],
+        "parameters": {
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": false
+          },
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "LgV1pwoTzM1zjZfq"
+          }
+        },
+        "executeOnce": true
+      }
+    ],
+    "connections": {
+      "Webhook da caixa": {
+        "main": [
+          [
+            {
+              "node": "Ler a requisição",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Conferir a assinatura": {
+        "main": [
+          [
+            {
+              "node": "Especificação",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Especificação": {
+        "main": [
+          [
+            {
+              "node": "Decidir",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Decidir": {
+        "main": [
+          [
+            {
+              "node": "Segue?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Segue?": {
+        "main": [
+          [
+            {
+              "node": "Encerrar sessões inativas",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Encerrar sessões inativas": {
+        "main": [
+          [
+            {
+              "node": "Gravar a mensagem",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Gravar a mensagem": {
+        "main": [
+          [
+            {
+              "node": "Mensagem nova?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Mensagem nova?": {
+        "main": [
+          [
+            {
+              "node": "Janela de silêncio",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Janela de silêncio": {
+        "main": [
+          [
+            {
+              "node": "Mensagem mais nova?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Mensagem mais nova?": {
+        "main": [
+          [
+            {
+              "node": "É a última?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "É a última?": {
+        "main": [
+          [
+            {
+              "node": "Conversa no Chatwoot",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Conversa no Chatwoot": {
+        "main": [
+          [
+            {
+              "node": "Atribuição",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Atribuição": {
+        "main": [
+          [
+            {
+              "node": "Marcar atribuição",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Marcar atribuição": {
+        "main": [
+          [
+            {
+              "node": "Com o agente?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Com o agente?": {
+        "main": [
+          [
+            {
+              "node": "Preparar o núcleo",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Preparar o núcleo": {
+        "main": [
+          [
+            {
+              "node": "Núcleo",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Núcleo": {
+        "main": [
+          [
+            {
+              "node": "Preparar o envio",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Preparar o envio": {
+        "main": [
+          [
+            {
+              "node": "Envio",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Envio": {
+        "main": [
+          [
+            {
+              "node": "Mensagens pendentes?",
+              "type": "main",
+              "index": 0
+            },
+            {
+              "node": "Preparar a ficha",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Mensagens pendentes?": {
+        "main": [
+          [
+            {
+              "node": "Preparar a nova rodada",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Preparar a nova rodada": {
+        "main": [
+          [
+            {
+              "node": "Núcleo, nova rodada",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Núcleo, nova rodada": {
+        "main": [
+          [
+            {
+              "node": "Preparar o envio da nova rodada",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Preparar o envio da nova rodada": {
+        "main": [
+          [
+            {
+              "node": "Envio da nova rodada",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Ler a requisição": {
+        "main": [
+          [
+            {
+              "node": "Mensagem de contato?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Mensagem de contato?": {
+        "main": [
+          [
+            {
+              "node": "Conferir a assinatura",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Preparar a ficha": {
+        "main": [
+          [
+            {
+              "node": "Ficha",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Envio da nova rodada": {
+        "main": [
+          [
+            {
+              "node": "Preparar a ficha da nova rodada",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Preparar a ficha da nova rodada": {
+        "main": [
+          [
+            {
+              "node": "Ficha da nova rodada",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Fábio Schramm (via MCP)",
+    "name": "Chamada da ficha de atendimento depois do envio",
+    "description": "Montador da caixa 0.5: Preparar a ficha e Ficha depois do Envio e da nova rodada, sem esperar, só no turno que terminou em transferência (documento 08, item 45).",
+    "autosaved": false,
+    "createdAt": "2026-11-29T03:22:30.334Z",
+    "updatedAt": "2026-11-29T03:22:30.334Z"
+  }
+}

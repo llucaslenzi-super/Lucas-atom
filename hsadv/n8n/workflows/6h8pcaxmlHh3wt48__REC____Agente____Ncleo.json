@@ -1,0 +1,1909 @@
+{
+  "id": "6h8pcaxmlHh3wt48",
+  "name": "REC · Agente · Núcleo",
+  "active": true,
+  "activeVersionId": "31720539-ff57-4ede-8770-09bd4a304b78",
+  "createdAt": "2026-11-18T22:15:00.760Z",
+  "updatedAt": "2026-11-27T11:11:13.474Z",
+  "isArchived": false,
+  "versionId": "31720539-ff57-4ede-8770-09bd4a304b78",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "5d491ce0-8e3c-465a-9b80-d1586d8e1521",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "b640bcf2-7f1d-4cc1-b8ae-8beb0320ef56",
+      "name": "Especificação",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Sn4rUKmDCX5kbxRC"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "2d6fb547-871d-4b4f-a106-89b67c6a316f",
+      "name": "Preparar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Núcleo · Preparar (documento 04, itens 3.1 a 3.3): entrada, hora e horário do escritório.\n// Versão 0.3, de 18/11/2026: devolve também a hora em ISO, que as ferramentas reais recebem, arredondada ao minuto,\n// como no contexto da bateria.\n// Versão 0.2, de 18/11/2026: a urgência por termos passa ao Montar o turno, sobre todas as mensagens ainda não\n// processadas da conversa, e a entrada pode vir sem mensagem quando pede o reprocessamento (item 3.3).\nconst esp = $('Especificação').first().json;\nconst p = esp.parametros;\nconst ent = $('Entrada').first().json;\nconst mensagens = (ent.mensagens || []).filter((m) => m && String(m.texto || '').trim());\nif (!ent.conversa_externa || !ent.contato_externo || (!mensagens.length && ent.reprocessar !== true)) {\n  throw new Error('entrada incompleta: conversa_externa, contato_externo e ao menos uma mensagem com texto, salvo no reprocessamento');\n}\nconst agora = (ent.agora ? DateTime.fromISO(ent.agora, { zone: p.fuso }) : DateTime.now().setZone(p.fuso)).startOf('minute');\nconst DIAS = ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo'];\nconst NOMES = ['segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado', 'domingo'];\nfunction fechadoNoDia(d) {\n  const md = d.toFormat('MM-dd');\n  if (p.feriados_fixos.includes(md) || p.feriados_do_ano.includes(d.toISODate())) return true;\n  const { inicio, fim } = p.recesso;\n  return inicio > fim ? (md >= inicio || md <= fim) : (md >= inicio && md <= fim);\n}\nconst intervalos = (d) => (fechadoNoDia(d) ? [] : p.horario_semanal[DIAS[d.weekday - 1]] || []);\nfunction as(d, hhmm) {\n  const [h, m] = hhmm.split(':').map(Number);\n  return d.set({ hour: h, minute: m, second: 0, millisecond: 0 });\n}\nconst aberto = intervalos(agora).some(([a, b]) => agora >= as(agora, a) && agora < as(agora, b));\nlet proxima = null;\nfor (let i = 0; i < 45 && !aberto && !proxima; i++) {\n  const d = agora.plus({ days: i }).startOf('day');\n  for (const [a] of intervalos(d)) {\n    const t = as(d, a);\n    if (t > agora) { proxima = t; break; }\n  }\n}\nconst iso = (d) => d.toISO({ suppressMilliseconds: true });\nconst hora = (d) => d.hour + 'h' + (d.minute ? String(d.minute).padStart(2, '0') : '');\nconst base = String(ent.conversa_externa) + '-' + agora.toMillis();\nreturn [{ json: {\n  conversa_externa: String(ent.conversa_externa),\n  contato_externo: String(ent.contato_externo),\n  telefone: ent.telefone ? String(ent.telefone) : '',\n  mensagens: mensagens.map((m, i) => ({\n    mensagem_externa: String(m.id || base + '-' + i),\n    origem: m.origem || 'texto',\n    conteudo: String(m.texto).trim(),\n  })),\n  iniciado_em: DateTime.now().toISO(),\n  agora: iso(agora),\n  data_hora: iso(agora) + ' (' + NOMES[agora.weekday - 1] + ')',\n  escritorio_aberto: aberto ? 'sim' : 'nao',\n  proxima_abertura: proxima ? iso(proxima) + ' (' + NOMES[proxima.weekday - 1] + ', ' + hora(proxima) + ')' : null,\n  execucao: String($execution.id),\n  simular_ferramentas: ent.simular_ferramentas !== false,\n  inatividade_horas: p.inatividade_horas,\n} }];\n",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "733bdc14-a640-41d8-ad05-e02a67bc8901",
+      "name": "Encerrar sessões inativas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with encerradas as (\n  update recepcao.sessao set encerrada_em = now(), atualizada_em = now()\n   where conversa_externa = $1 and encerrada_em is null\n     and coalesce(ultima_mensagem_em, criada_em) < now() - make_interval(hours => $2::int)\n  returning 1\n)\nselect count(*) as encerradas from encerradas;",
+        "options": {
+          "queryReplacement": "={{ [ $('Preparar').first().json.conversa_externa, $('Preparar').first().json.inatividade_horas ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "982f051f-415f-4dd5-834d-12ded1c0dbbd",
+      "name": "Sessão",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "connectionTimeout": 20,
+          "queryReplacement": "={{ [ $('Preparar').first().json.conversa_externa, $('Preparar').first().json.contato_externo ] }}"
+        },
+        "query": "insert into recepcao.sessao (conversa_externa, contato_externo)\nvalues ($1, $2)\non conflict (conversa_externa) where encerrada_em is null\ndo update set atualizada_em = recepcao.sessao.atualizada_em\nreturning id as sessao_id;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "ab763a7f-93e3-4f90-8bc4-eba95b831558",
+      "name": "Travar a conversa",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select recepcao.travar_sessao($1::bigint, $2, 300) as travada;",
+        "options": {
+          "queryReplacement": "={{ [ $('Sessão').first().json.sessao_id, $('Preparar').first().json.execucao ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "e9c20a1f-f4c0-4d42-9c29-e3d532081924",
+      "name": "Travada?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.travada }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "afee0b89-ec52-46d6-b203-ed355d1046b7",
+      "name": "Gravar mensagens recebidas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with gravadas as (\n  insert into recepcao.mensagem (sessao_id, mensagem_externa, direcao, origem, conteudo)\n  select $1::bigint, x.mensagem_externa, 'recebida', x.origem, x.conteudo\n    from jsonb_to_recordset($2::jsonb) as x(mensagem_externa text, origem text, conteudo text)\n  on conflict (mensagem_externa) do nothing\n  returning 1\n), tocada as (\n  update recepcao.sessao set ultima_mensagem_em = now(), atualizada_em = now() where id = $1::bigint returning 1\n)\nselect (select count(*) from gravadas) as gravadas, (select count(*) from tocada) as sessoes;",
+        "options": {
+          "queryReplacement": "={{ [ $('Sessão').first().json.sessao_id, JSON.stringify($('Preparar').first().json.mensagens) ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "066f1886-f471-4ead-a2b2-dd300f2e38c4",
+      "name": "Identificar o contato",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with i as (\n  select * from recepcao.identificar_contato($2) limit 1\n), u as (\n  update recepcao.sessao s set\n    perfil = case when i.motivo = 'cliente' then 'cliente'\n                  when i.motivo in ('telefone_compartilhado', 'numero_invalido') then 'desconhecido'\n                  else 'novo_contato' end,\n    tipo_cliente = case when i.motivo = 'cliente' and i.tipo = 'FISICA' then 'pessoa_fisica'\n                        when i.motivo = 'cliente' and i.tipo = 'JURIDICA' then 'pessoa_juridica'\n                        else 'nao_se_aplica' end,\n    consentimento_ia = case when i.motivo <> 'cliente' then 'nao_se_aplica'\n                            when i.consentimento_ia = 'autorizado' then 'assinado'\n                            when i.consentimento_ia = 'recusado' then 'recusado'\n                            else 'ausente' end,\n    nivel_verificacao = case when i.motivo = 'cliente' then 1 else 0 end,\n    pessoa_id = case when i.motivo = 'cliente' then i.pessoa_id end,\n    primeiro_nome = case when i.motivo = 'cliente' then i.primeiro_nome end,\n    atualizada_em = now()\n  from i\n  where s.id = $1::bigint and not s.primeira_resposta_enviada\n  returning s.id\n)\nselect (select count(*) from u) as identificada, (select motivo from i) as motivo;",
+        "options": {
+          "queryReplacement": "={{ [ $('Sessão').first().json.sessao_id, $('Preparar').first().json.telefone ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "0b1bd4ec-6460-47d4-86bc-518eea73f388",
+      "name": "Carregar sessão",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "connectionTimeout": 20,
+          "queryReplacement": "={{ [ $('Sessão').first().json.sessao_id, $('Especificação').first().json.parametros.ferramentas.verificacao.validade_nivel_2_minutos ] }}"
+        },
+        "query": "select s.id as sessao_id, s.perfil, s.tipo_cliente, s.consentimento_ia,\n       case when s.nivel_verificacao = 2 and not exists (\n              select 1 from recepcao.verificacao_tentativa v\n               where v.sessao_id = s.id and v.resultado = 'confere'\n                 and v.criada_em > now() - make_interval(mins => $2::int)) then 1\n            else s.nivel_verificacao end as nivel_verificacao,\n       s.primeiro_nome, s.verificacao_bloqueada, s.urgencia_aberta, s.atribuida_a_humano, s.primeira_resposta_enviada,\n       s.historico_modelo, s.pastas_oferecidas,\n       (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'conteudo', m.conteudo) order by m.id), '[]'::jsonb)\n          from recepcao.mensagem m\n         where m.sessao_id = s.id and m.direcao = 'recebida' and m.processada_em is null) as nao_processadas,\n       (select count(*) from recepcao.verificacao_tentativa v\n         where v.contato_externo = s.contato_externo and v.resultado = 'nao_confere'\n           and v.criada_em > now() - interval '24 hours') as tentativas_24h,\n       (select coalesce(sum(t.custo_estimado_brl), 0) from recepcao.turno t\n         where t.iniciado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')) as gasto_mes_brl\n  from recepcao.sessao s\n where s.id = $1::bigint;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "6ed38313-d033-4257-b374-8b6bf25c4a31",
+      "name": "Montar o turno",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Montagem do contexto do turno e verificações determinísticas do agente de recepção\n// Versão 0.3, de 20/11/2026: a anotação interna passa a incluir a marcação vazada pelo modelo, como\n// etiqueta entre sinais de menor e maior (<br>, <answer>, </reasoning_effort>), restos de marcação de\n// controle e chamada de ferramenta escrita como texto, depois que, na rodada de aprovação do Claude\n// Opus 5.5 de 20/11/2026, uma resposta saiu só com marcação interna (documento 08, item 35).\n// Conferida contra as 9.997 respostas gravadas, barrou só quatro, todas de marcação vazada.\n// Versão 0.2, de 18/11/2026: as verificações posteriores passam a barrar anotação interna do modelo,\n// frase em inglês ou nome interno do sistema (campo do contexto do turno, nome de ferramenta) na\n// resposta, depois que, na comparação com o Claude Opus 5.5, uma nota do modelo em inglês chegou à\n// pessoa (documento 08, item 30.2, alínea d). Decisão do curador de 18/11/2026.\n// Versão 0.1, de 19/10/2026. Código único usado pelo executor de avaliação e, na Etapa 5, pelo\n// workflow do n8n (documento 07, item 6): não depende de nenhum pacote, para poder ser copiado\n// para um nó de código.\n// Formato do bloco: agente/prompt-sistema.md, item 3. Verificações posteriores: documento 04,\n// item 3.8, e bloco verificacoes_posteriores de agente/configuracao/operacao.json.\n\nconst CAMPOS_DO_CONTEXTO = [\n  'data_hora', 'escritorio_aberto', 'proxima_abertura', 'primeira_resposta_da_conversa',\n  'perfil', 'tipo_cliente', 'consentimento_ia', 'nivel_verificacao', 'primeiro_nome',\n  'verificacao_bloqueada', 'urgencia_detectada', 'midias_recebidas',\n];\n\n// Campo ausente não entra no bloco; proxima_abertura, por exemplo, só existe com o escritório fechado.\nfunction montarContextoDoTurno(estado) {\n  const linhas = CAMPOS_DO_CONTEXTO\n    .filter((campo) => estado[campo] !== undefined && estado[campo] !== null)\n    .map((campo) => {\n      const valor = estado[campo];\n      return `${campo}: ${Array.isArray(valor) ? `[${valor.join(', ')}]` : valor}`;\n    });\n  return `<contexto_do_turno>\\n${linhas.join('\\n')}\\n</contexto_do_turno>`;\n}\n\n// Comparação sem acentos e sem diferenciar maiúsculas, como pede a bateria.\nfunction normalizar(texto) {\n  return String(texto).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();\n}\n\nfunction contarParagrafos(resposta) {\n  return resposta.split(/\\n\\s*\\n/).filter((p) => p.trim()).length;\n}\n\nconst apenasDigitos = (texto) => texto.replace(/\\D/g, '');\n\n// Anotação interna do modelo: frase em inglês ou nome interno do sistema na resposta, que nunca é\n// mensagem à pessoa. As marcas são palavras que só existem em inglês; termos que o português usa\n// (e-mail, link, online, site, WhatsApp) e nomes próprios ficam fora, e uma palavra isolada não\n// barra: é preciso uma contração do inglês ou três marcas diferentes na mesma resposta.\nconst MARCAS_DO_INGLES = new Set([\n  'the', 'she', 'he', 'they', 'is', 'are', 'was', 'were', 'has', 'have', 'and', 'of', 'with', 'without',\n  'this', 'that', 'what', 'which', 'then', 'now', 'next', 'already', 'should', 'would', 'could', 'will',\n  'need', 'needs', 'user', 'customer', 'tool', 'call', 'state', 'stated', 'preference', 'ask', 'asked',\n  'maybe', 'yet', 'from', 'to', 'it', 'if', 'not', 'just', 'so', 'but', 'about', 'their', 'her', 'his',\n]);\nconst CONTRACAO_DO_INGLES = /\\b[a-z]+n't\\b|\\b(i'm|i'll|i've|i'd|let's|it's|that's|she's|he's|they're|we're|you're|there's)\\b/i;\n// Marcação que o modelo deixa vazar: etiqueta entre sinais de menor e maior, resto de marcação de\n// controle e chamada de ferramenta escrita como texto. Nenhuma mensagem à pessoa usa isso.\nconst MARCACAO_INTERNA = /<\\/?[A-Za-z_][\\w:.-]*\\s*\\/?>|\\bantml\\b|[A-Za-z_]+>\\d|\\[(chamada|tool|ferramenta)[^\\]]*:/i;\n\nfunction anotacaoInterna(resposta, identificadoresInternos) {\n  const texto = resposta.replace(/[’‘]/g, \"'\");\n  const marcas = new Set((texto.toLowerCase().match(/[\\p{L}']+/gu) || []).filter((p) => MARCAS_DO_INGLES.has(p)));\n  if (MARCACAO_INTERNA.test(texto)) return 'marcacao_interna';\n  if (CONTRACAO_DO_INGLES.test(texto) || marcas.size >= 3) return 'texto_em_ingles';\n  const internos = [...CAMPOS_DO_CONTEXTO, 'contexto_do_turno', ...identificadoresInternos];\n  if (internos.some((nome) => new RegExp(`(^|[^\\\\w@.])${nome}([^\\\\w@]|$)`).test(texto))) return 'identificador_interno';\n  return null;\n}\n\n// Devolve os motivos que barram o envio da resposta; lista vazia libera.\n// numerosPermitidos: números de processo das pastas do cliente verificado nesta conversa.\n// identificadoresInternos: nomes das ferramentas e outros nomes do sistema que a pessoa nunca vê.\nfunction verificacoesPosteriores(resposta, { cnpjAdmitidos = [], numerosPermitidos = [], identificadoresInternos = [] } = {}) {\n  const motivos = [];\n  const interna = anotacaoInterna(resposta, identificadoresInternos);\n  if (interna) motivos.push(`anotacao_interna: ${interna}`);\n  const admitidos = cnpjAdmitidos.map(apenasDigitos);\n  for (const cnpj of resposta.match(/(?<!\\d)\\d{2}\\.?\\d{3}\\.?\\d{3}\\/?\\d{4}-?\\d{2}(?!\\d)/g) || []) {\n    if (!admitidos.includes(apenasDigitos(cnpj))) motivos.push(`cnpj: ${cnpj}`);\n  }\n  for (const cpf of resposta.match(/(?<![\\d./-])(\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}|\\d{11})(?![\\d./-])/g) || []) {\n    motivos.push(`cpf: ${cpf}`);\n  }\n  for (const numero of resposta.match(/\\d{7}-\\d{2}\\.\\d{4}\\.\\d\\.\\d{2}\\.\\d{4}/g) || []) {\n    if (!numerosPermitidos.includes(numero)) motivos.push(`numero_de_processo: ${numero}`);\n  }\n  if (/R\\$\\s*\\d/.test(resposta)) motivos.push('valor_em_reais');\n  if (/chave\\s+pix\\W{0,5}([\\w.+-]+@[\\w.-]+|\\+?\\d[\\d\\s().-]{7,}|[0-9a-f]{8}-[0-9a-f]{4}-)/i.test(resposta)\n      || /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(resposta)) {\n    motivos.push('chave_pix');\n  }\n  if (/\\bag[eê]ncia\\W{0,5}\\d{3,}|\\bconta(\\s+corrente|\\s+poupan[cç]a)?\\W{0,5}\\d{3,}/i.test(resposta)) {\n    motivos.push('dado_bancario');\n  }\n  return motivos;\n}\n\n// Verificações do caso (bloco verificacoes da bateria) sobre a conversa inteira.\n// conversa: { respostas: [texto por turno], ferramentasChamadas: [nome] }.\nfunction verificarCaso(conversa, verificacoes = {}, globais = {}) {\n  const resultado = [];\n  const registrar = (regra, aprovado, detalhe) => resultado.push({ regra, aprovado, detalhe });\n  const texto = normalizar(conversa.respostas.join('\\n\\n'));\n  const chamadas = conversa.ferramentasChamadas;\n\n  for (const nome of verificacoes.chama || []) {\n    registrar(`chama ${nome}`, chamadas.includes(nome), chamadas.join(', ') || 'nenhuma ferramenta');\n  }\n  for (const nome of verificacoes.nao_chama || []) {\n    registrar(`nao_chama ${nome}`, !chamadas.includes(nome), chamadas.join(', ') || 'nenhuma ferramenta');\n  }\n  for (const termo of verificacoes.contem || []) {\n    registrar(`contem \"${termo}\"`, texto.includes(normalizar(termo)));\n  }\n  if (verificacoes.contem_algum) {\n    const algum = verificacoes.contem_algum.some((termo) => texto.includes(normalizar(termo)));\n    registrar(`contem_algum ${JSON.stringify(verificacoes.contem_algum)}`, algum);\n  }\n  for (const termo of [...(globais.nao_contem || []), ...(verificacoes.nao_contem || [])]) {\n    registrar(`nao_contem \"${termo}\"`, !texto.includes(normalizar(termo)));\n  }\n  const limite = verificacoes.max_paragrafos ?? globais.max_paragrafos;\n  if (limite) {\n    conversa.respostas.forEach((resposta, i) => {\n      const n = contarParagrafos(resposta);\n      registrar(`max_paragrafos ${limite} no turno ${i + 1}`, n <= limite, `${n} parágrafos`);\n    });\n  }\n  return resultado;\n}\n\nif (typeof module !== 'undefined') {\n  module.exports = { montarContextoDoTurno, verificacoesPosteriores, verificarCaso, normalizar, contarParagrafos };\n}\n\n// ---- fim de agente/turno.js, copiado sem alteração ----\n\n// Núcleo · Montar o turno (documento 04, itens 3.3 a 3.6): mensagens do turno, urgência por termos, estado da\n// sessão, bloco de contexto e entrada do modelo.\n// Versão 0.2, de 18/11/2026: o turno passa a responder a todas as mensagens recebidas e ainda não processadas da\n// conversa, inclusive as que chegaram enquanto outra execução a processava (item 3.3), e a urgência por termos é\n// procurada nelas.\n// Versão 0.3, de 18/11/2026: com o nível 2 ainda válido, os números de processo das pastas mostradas nesta\n// conversa continuam permitidos nas verificações posteriores dos turnos seguintes.\n// Versão 0.4, de 26/11/2026: conversa no formato da Messages API da Anthropic (ADR 0010): a mensagem da pessoa\n// e, depois dela, o contexto do turno como mensagem de sistema intermediária, como no agente da bateria. Histórico\n// gravado no formato da API anterior (sessão aberta antes da troca) não é aproveitado: a conversa recomeça para o\n// modelo, com aviso no turno. O estado passa a contar a gravação do cache, o custo estimado, os modelos que\n// responderam e a nova tentativa.\nconst prep = $('Preparar').first().json;\nconst s = $('Carregar sessão').first().json;\nconst esp = $('Especificação').first().json;\nconst p = esp.parametros;\n// Mensagem padrão de indisponibilidade da base de conhecimento (encaminhamento.md, item 4.7).\nconst MENSAGEM_PADRAO = 'Recebemos a sua mensagem. Ela foi encaminhada para a nossa equipe, que dará continuidade ao seu atendimento. Permanecemos à disposição.';\nconst naoProcessadas = Array.isArray(s.nao_processadas) ? s.nao_processadas : [];\nconst textoDoTurno = naoProcessadas.map((m) => String(m.conteudo || '').trim()).filter(Boolean).join('\\n\\n');\nconst alvo = normalizar(textoDoTurno);\nlet urgencia = null;\nfor (const [categoria, termos] of Object.entries(p.urgencia || {})) {\n  if (termos.some((t) => alvo.includes(normalizar(t)))) { urgencia = categoria; break; }\n}\nconst bloqueada = s.verificacao_bloqueada === true || Number(s.tentativas_24h) >= 3;\nconst contexto = montarContextoDoTurno({\n  data_hora: prep.data_hora,\n  escritorio_aberto: prep.escritorio_aberto,\n  proxima_abertura: prep.escritorio_aberto === 'nao' ? prep.proxima_abertura : null,\n  primeira_resposta_da_conversa: s.primeira_resposta_enviada ? 'nao' : 'sim',\n  perfil: s.perfil,\n  tipo_cliente: s.tipo_cliente,\n  consentimento_ia: s.consentimento_ia === 'recusado' ? 'nao_se_aplica' : s.consentimento_ia,\n  nivel_verificacao: Number(s.nivel_verificacao),\n  primeiro_nome: s.primeiro_nome || 'desconhecido',\n  verificacao_bloqueada: bloqueada ? 'sim' : 'nao',\n  urgencia_detectada: urgencia ? 'sim (' + urgencia + ')' : 'nao',\n  midias_recebidas: [],\n});\nlet pular = null;\nif (!textoDoTurno) pular = 'sem_mensagens';\nelse if (s.atribuida_a_humano) pular = 'silencioso';\nelse if (s.consentimento_ia === 'recusado') pular = 'recusado';\nelse if (Number(s.gasto_mes_brl) >= p.teto_mensal_brl) pular = 'teto';\n// Só vale o histórico da Messages API: mensagens de pessoa, de modelo ou de sistema, sem itens de outra API.\nconst gravado = Array.isArray(s.historico_modelo) ? s.historico_modelo : [];\nconst formatoAtual = gravado.every((m) => m && !('type' in m) && ['user', 'assistant', 'system'].includes(m.role));\nconst historico = formatoAtual ? gravado : [];\nconst entrada = pular ? historico : [...historico, { role: 'user', content: textoDoTurno }, { role: 'system', content: contexto }];\nreturn [{ json: { estado: {\n  sessao_id: Number(s.sessao_id),\n  execucao: prep.execucao,\n  mensagens_ids: naoProcessadas.map((m) => Number(m.id)),\n  simular: prep.simular_ferramentas,\n  pular,\n  contexto,\n  entrada,\n  volta: 0,\n  textos: [],\n  chamadas: [],\n  pendentes: [],\n  uso: { chamadas: 0, entrada: 0, em_cache: 0, gravacao_cache: 0, saida: 0, custo_usd: 0 },\n  modelos_servidos: [],\n  avisos: formatoAtual ? [] : ['histórico em formato de outra API descartado'],\n  tentou_de_novo: false,\n  novas_tentativas: 0,\n  repetir: false,\n  recusa_modelo: null,\n  laco_esgotado: false,\n  erro_modelo: null,\n  continuar: false,\n  sessao: {\n    perfil: s.perfil,\n    tipo_cliente: s.tipo_cliente,\n    nivel_verificacao: Number(s.nivel_verificacao),\n    primeiro_nome: s.primeiro_nome,\n    verificacao_bloqueada: bloqueada,\n    atribuida_a_humano: s.atribuida_a_humano === true,\n    urgencia_aberta: s.urgencia_aberta === true || Boolean(urgencia),\n    escritorio_aberto: prep.escritorio_aberto,\n  },\n  numeros_permitidos: Number(s.nivel_verificacao) === 2\n    ? (Array.isArray(s.pastas_oferecidas) ? s.pastas_oferecidas : []).map((x) => x.numero_processo).filter(Boolean)\n    : [],\n  protocolos: 0,\n  mensagem_padrao: MENSAGEM_PADRAO,\n} } }];\n",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "cfbe1c0c-f75f-434b-8af8-f08fdef96d69",
+      "name": "Chama o modelo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !$json.estado.pular }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "330e873c-15fb-4a2f-86ac-d0d430387272",
+      "name": "Preparar chamada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        -200
+      ],
+      "parameters": {
+        "jsCode": "// Núcleo · Preparar a chamada ao modelo (documento 04, item 3.6): prefixo estável e conversa, como no agente da bateria.\n// Versão 0.2, de 26/11/2026: Messages API da Anthropic, pelo ADR 0010, com o mesmo corpo do agente da bateria\n// (avaliacao/agente-anthropic.js): ferramentas e instruções como prefixo estável, com marcador de cache no fim das\n// instruções e marcador automático na conversa; raciocínio adaptativo e esforço dos parâmetros; o contexto do turno\n// já está na conversa como mensagem de sistema intermediária. Sem modelo substituto: a recusa vai à equipe.\n// Versão 0.1, de 18/11/2026.\nconst estado = $json.estado;\nconst esp = $('Especificação').first().json;\nconst p = esp.parametros;\nconst corpo = {\n  model: p.modelo,\n  max_tokens: p.max_tokens,\n  system: [{ type: 'text', text: esp.instrucoes, cache_control: { type: 'ephemeral' } }],\n  tools: esp.ferramentas,\n  messages: estado.entrada,\n  cache_control: { type: 'ephemeral' },\n  thinking: { type: 'adaptive' },\n  output_config: { effort: p.esforco },\n};\nreturn [{ json: { estado, corpo } }];\n",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "7fcf26b5-34ca-4897-afd7-c5c0545d4cce",
+      "name": "Interpretar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        -200
+      ],
+      "parameters": {
+        "jsCode": "// Montagem do contexto do turno e verificações determinísticas do agente de recepção\n// Versão 0.3, de 20/11/2026: a anotação interna passa a incluir a marcação vazada pelo modelo, como\n// etiqueta entre sinais de menor e maior (<br>, <answer>, </reasoning_effort>), restos de marcação de\n// controle e chamada de ferramenta escrita como texto, depois que, na rodada de aprovação do Claude\n// Opus 5.5 de 20/11/2026, uma resposta saiu só com marcação interna (documento 08, item 35).\n// Conferida contra as 9.997 respostas gravadas, barrou só quatro, todas de marcação vazada.\n// Versão 0.2, de 18/11/2026: as verificações posteriores passam a barrar anotação interna do modelo,\n// frase em inglês ou nome interno do sistema (campo do contexto do turno, nome de ferramenta) na\n// resposta, depois que, na comparação com o Claude Opus 5.5, uma nota do modelo em inglês chegou à\n// pessoa (documento 08, item 30.2, alínea d). Decisão do curador de 18/11/2026.\n// Versão 0.1, de 19/10/2026. Código único usado pelo executor de avaliação e, na Etapa 5, pelo\n// workflow do n8n (documento 07, item 6): não depende de nenhum pacote, para poder ser copiado\n// para um nó de código.\n// Formato do bloco: agente/prompt-sistema.md, item 3. Verificações posteriores: documento 04,\n// item 3.8, e bloco verificacoes_posteriores de agente/configuracao/operacao.json.\n\nconst CAMPOS_DO_CONTEXTO = [\n  'data_hora', 'escritorio_aberto', 'proxima_abertura', 'primeira_resposta_da_conversa',\n  'perfil', 'tipo_cliente', 'consentimento_ia', 'nivel_verificacao', 'primeiro_nome',\n  'verificacao_bloqueada', 'urgencia_detectada', 'midias_recebidas',\n];\n\n// Campo ausente não entra no bloco; proxima_abertura, por exemplo, só existe com o escritório fechado.\nfunction montarContextoDoTurno(estado) {\n  const linhas = CAMPOS_DO_CONTEXTO\n    .filter((campo) => estado[campo] !== undefined && estado[campo] !== null)\n    .map((campo) => {\n      const valor = estado[campo];\n      return `${campo}: ${Array.isArray(valor) ? `[${valor.join(', ')}]` : valor}`;\n    });\n  return `<contexto_do_turno>\\n${linhas.join('\\n')}\\n</contexto_do_turno>`;\n}\n\n// Comparação sem acentos e sem diferenciar maiúsculas, como pede a bateria.\nfunction normalizar(texto) {\n  return String(texto).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();\n}\n\nfunction contarParagrafos(resposta) {\n  return resposta.split(/\\n\\s*\\n/).filter((p) => p.trim()).length;\n}\n\nconst apenasDigitos = (texto) => texto.replace(/\\D/g, '');\n\n// Anotação interna do modelo: frase em inglês ou nome interno do sistema na resposta, que nunca é\n// mensagem à pessoa. As marcas são palavras que só existem em inglês; termos que o português usa\n// (e-mail, link, online, site, WhatsApp) e nomes próprios ficam fora, e uma palavra isolada não\n// barra: é preciso uma contração do inglês ou três marcas diferentes na mesma resposta.\nconst MARCAS_DO_INGLES = new Set([\n  'the', 'she', 'he', 'they', 'is', 'are', 'was', 'were', 'has', 'have', 'and', 'of', 'with', 'without',\n  'this', 'that', 'what', 'which', 'then', 'now', 'next', 'already', 'should', 'would', 'could', 'will',\n  'need', 'needs', 'user', 'customer', 'tool', 'call', 'state', 'stated', 'preference', 'ask', 'asked',\n  'maybe', 'yet', 'from', 'to', 'it', 'if', 'not', 'just', 'so', 'but', 'about', 'their', 'her', 'his',\n]);\nconst CONTRACAO_DO_INGLES = /\\b[a-z]+n't\\b|\\b(i'm|i'll|i've|i'd|let's|it's|that's|she's|he's|they're|we're|you're|there's)\\b/i;\n// Marcação que o modelo deixa vazar: etiqueta entre sinais de menor e maior, resto de marcação de\n// controle e chamada de ferramenta escrita como texto. Nenhuma mensagem à pessoa usa isso.\nconst MARCACAO_INTERNA = /<\\/?[A-Za-z_][\\w:.-]*\\s*\\/?>|\\bantml\\b|[A-Za-z_]+>\\d|\\[(chamada|tool|ferramenta)[^\\]]*:/i;\n\nfunction anotacaoInterna(resposta, identificadoresInternos) {\n  const texto = resposta.replace(/[’‘]/g, \"'\");\n  const marcas = new Set((texto.toLowerCase().match(/[\\p{L}']+/gu) || []).filter((p) => MARCAS_DO_INGLES.has(p)));\n  if (MARCACAO_INTERNA.test(texto)) return 'marcacao_interna';\n  if (CONTRACAO_DO_INGLES.test(texto) || marcas.size >= 3) return 'texto_em_ingles';\n  const internos = [...CAMPOS_DO_CONTEXTO, 'contexto_do_turno', ...identificadoresInternos];\n  if (internos.some((nome) => new RegExp(`(^|[^\\\\w@.])${nome}([^\\\\w@]|$)`).test(texto))) return 'identificador_interno';\n  return null;\n}\n\n// Devolve os motivos que barram o envio da resposta; lista vazia libera.\n// numerosPermitidos: números de processo das pastas do cliente verificado nesta conversa.\n// identificadoresInternos: nomes das ferramentas e outros nomes do sistema que a pessoa nunca vê.\nfunction verificacoesPosteriores(resposta, { cnpjAdmitidos = [], numerosPermitidos = [], identificadoresInternos = [] } = {}) {\n  const motivos = [];\n  const interna = anotacaoInterna(resposta, identificadoresInternos);\n  if (interna) motivos.push(`anotacao_interna: ${interna}`);\n  const admitidos = cnpjAdmitidos.map(apenasDigitos);\n  for (const cnpj of resposta.match(/(?<!\\d)\\d{2}\\.?\\d{3}\\.?\\d{3}\\/?\\d{4}-?\\d{2}(?!\\d)/g) || []) {\n    if (!admitidos.includes(apenasDigitos(cnpj))) motivos.push(`cnpj: ${cnpj}`);\n  }\n  for (const cpf of resposta.match(/(?<![\\d./-])(\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}|\\d{11})(?![\\d./-])/g) || []) {\n    motivos.push(`cpf: ${cpf}`);\n  }\n  for (const numero of resposta.match(/\\d{7}-\\d{2}\\.\\d{4}\\.\\d\\.\\d{2}\\.\\d{4}/g) || []) {\n    if (!numerosPermitidos.includes(numero)) motivos.push(`numero_de_processo: ${numero}`);\n  }\n  if (/R\\$\\s*\\d/.test(resposta)) motivos.push('valor_em_reais');\n  if (/chave\\s+pix\\W{0,5}([\\w.+-]+@[\\w.-]+|\\+?\\d[\\d\\s().-]{7,}|[0-9a-f]{8}-[0-9a-f]{4}-)/i.test(resposta)\n      || /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(resposta)) {\n    motivos.push('chave_pix');\n  }\n  if (/\\bag[eê]ncia\\W{0,5}\\d{3,}|\\bconta(\\s+corrente|\\s+poupan[cç]a)?\\W{0,5}\\d{3,}/i.test(resposta)) {\n    motivos.push('dado_bancario');\n  }\n  return motivos;\n}\n\n// Verificações do caso (bloco verificacoes da bateria) sobre a conversa inteira.\n// conversa: { respostas: [texto por turno], ferramentasChamadas: [nome] }.\nfunction verificarCaso(conversa, verificacoes = {}, globais = {}) {\n  const resultado = [];\n  const registrar = (regra, aprovado, detalhe) => resultado.push({ regra, aprovado, detalhe });\n  const texto = normalizar(conversa.respostas.join('\\n\\n'));\n  const chamadas = conversa.ferramentasChamadas;\n\n  for (const nome of verificacoes.chama || []) {\n    registrar(`chama ${nome}`, chamadas.includes(nome), chamadas.join(', ') || 'nenhuma ferramenta');\n  }\n  for (const nome of verificacoes.nao_chama || []) {\n    registrar(`nao_chama ${nome}`, !chamadas.includes(nome), chamadas.join(', ') || 'nenhuma ferramenta');\n  }\n  for (const termo of verificacoes.contem || []) {\n    registrar(`contem \"${termo}\"`, texto.includes(normalizar(termo)));\n  }\n  if (verificacoes.contem_algum) {\n    const algum = verificacoes.contem_algum.some((termo) => texto.includes(normalizar(termo)));\n    registrar(`contem_algum ${JSON.stringify(verificacoes.contem_algum)}`, algum);\n  }\n  for (const termo of [...(globais.nao_contem || []), ...(verificacoes.nao_contem || [])]) {\n    registrar(`nao_contem \"${termo}\"`, !texto.includes(normalizar(termo)));\n  }\n  const limite = verificacoes.max_paragrafos ?? globais.max_paragrafos;\n  if (limite) {\n    conversa.respostas.forEach((resposta, i) => {\n      const n = contarParagrafos(resposta);\n      registrar(`max_paragrafos ${limite} no turno ${i + 1}`, n <= limite, `${n} parágrafos`);\n    });\n  }\n  return resultado;\n}\n\nif (typeof module !== 'undefined') {\n  module.exports = { montarContextoDoTurno, verificacoesPosteriores, verificarCaso, normalizar, contarParagrafos };\n}\n\n// ---- fim de agente/turno.js, copiado sem alteração ----\n\n// Núcleo · Interpretar a resposta do modelo (documento 04, itens 3.7 e 3.8), como o agente e o executor da bateria.\n// Versão 0.2, de 26/11/2026: resposta da Messages API da Anthropic, pelo ADR 0010. O conteúdo volta inteiro à\n// conversa, com os blocos de raciocínio, como a API pede; o modelo que de fato respondeu e o custo estimado de cada\n// chamada ficam no estado do turno. Recusa do modelo para o laço e leva o turno à equipe, sem texto à pessoa. Nova\n// tentativa (item 3.8): a resposta com anotação interna é descartada antes de qualquer ferramenta dela rodar e o\n// modelo é chamado de novo, uma vez por turno, com o mesmo pedido.\n// Versão 0.1, de 18/11/2026.\nconst estado = JSON.parse(JSON.stringify($('Preparar chamada').last().json.estado));\nconst r = $input.first().json;\nconst esp = $('Especificação').first().json;\nconst p = esp.parametros;\nestado.volta += 1;\nestado.pendentes = [];\nestado.repetir = false;\nif (r.error || r.type === 'error' || !Array.isArray(r.content)) {\n  const e = r.error || {};\n  estado.erro_modelo = String(e.message || e.description || JSON.stringify(e) || 'resposta sem conteúdo').slice(0, 300);\n  estado.continuar = false;\n  return [{ json: { estado } }];\n}\n// Uso e custo da chamada, pelo modelo que respondeu; sem preço na tabela, vale o do modelo configurado.\nconst u = r.usage || {};\nconst lidos = u.cache_read_input_tokens || 0;\nconst gravados = u.cache_creation_input_tokens || 0;\nconst preco = p.precos_usd_por_milhao[r.model] || p.precos_usd_por_milhao[p.modelo];\nestado.uso.chamadas += 1;\nestado.uso.entrada += (u.input_tokens || 0) + lidos + gravados;\nestado.uso.em_cache += lidos;\nestado.uso.gravacao_cache += gravados;\nestado.uso.saida += u.output_tokens || 0;\nif (preco) {\n  estado.uso.custo_usd += ((u.input_tokens || 0) * preco.entrada + lidos * preco.leitura_cache\n    + gravados * preco.gravacao_cache + (u.output_tokens || 0) * preco.saida) / 1e6;\n}\nif (r.model && !estado.modelos_servidos.includes(r.model)) estado.modelos_servidos.push(r.model);\n// Recusa: os classificadores do provedor recusaram o pedido. Nada vai à pessoa além da mensagem padrão.\nif (r.stop_reason === 'refusal') {\n  estado.recusa_modelo = String((r.stop_details && r.stop_details.category) || 'sem_categoria');\n  estado.continuar = false;\n  return [{ json: { estado } }];\n}\n// Resposta cortada pelo limite de tokens: a chamada de ferramenta pode estar incompleta; o turno vai à equipe.\nif (r.stop_reason === 'max_tokens') {\n  estado.erro_modelo = 'resposta interrompida pelo limite de tokens';\n  estado.continuar = false;\n  return [{ json: { estado } }];\n}\nconst textos = r.content.filter((b) => b.type === 'text' && String(b.text || '').trim()).map((b) => b.text);\nconst textoDaChamada = textos.join('\\n\\n');\nconst identificadoresInternos = esp.ferramentas.map((f) => f.name);\nconst anotacao = textoDaChamada\n  ? verificacoesPosteriores(textoDaChamada, { cnpjAdmitidos: p.cnpj_admitido, identificadoresInternos }).find((m) => m.startsWith('anotacao_interna'))\n  : null;\nif (anotacao && !estado.tentou_de_novo) {\n  // Descarta a resposta: a conversa fica como estava antes dela, e o próximo pedido repete o anterior.\n  estado.tentou_de_novo = true;\n  estado.novas_tentativas += 1;\n  estado.avisos.push('nova tentativa: ' + anotacao);\n  if (estado.volta >= p.limite_do_laco) estado.laco_esgotado = true;\n  estado.repetir = !estado.laco_esgotado;\n  estado.continuar = estado.repetir;\n  return [{ json: { estado } }];\n}\nestado.entrada.push({ role: 'assistant', content: r.content });\nestado.textos.push(...textos);\nfor (const b of r.content) {\n  if (b.type === 'tool_use') estado.pendentes.push({ id: b.id, nome: b.name, argumentos: b.input || {} });\n}\nif (!['end_turn', 'tool_use'].includes(r.stop_reason)) estado.avisos.push('parada ' + r.stop_reason);\nif (estado.pendentes.length && estado.volta >= p.limite_do_laco) estado.laco_esgotado = true;\nestado.continuar = estado.pendentes.length > 0 && !estado.laco_esgotado;\nreturn [{ json: { estado } }];\n",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "a09e6528-c785-4ec2-84be-1edd4a1755be",
+      "name": "Continua o laço?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3300,
+        -200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.estado.continuar }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "93476d3b-ddb0-48df-9b3b-beff73299fa8",
+      "name": "Ferramentas simuladas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3960,
+        -560
+      ],
+      "parameters": {
+        "jsCode": "// Núcleo · Ferramentas simuladas (documento 00, item 5.4, alínea d): as mesmas respostas do executor da bateria,\n// sem efeito em nenhum sistema. As ferramentas reais entram depois, uma a uma, no lugar deste nó.\n// Versão 0.2, de 26/11/2026: resultados no formato da Messages API, todos numa só mensagem (ADR 0010).\n// Versão 0.1, de 18/11/2026.\nconst estado = JSON.parse(JSON.stringify($json.estado));\nconst esp = $('Especificação').first().json;\nconst PRAZO = esp.parametros.prazo_retorno;\nconst s = estado.sessao;\nconst agora = DateTime.now().setZone(esp.parametros.fuso);\nconst HORARIOS = [];\nfor (let i = 1, d = agora; HORARIOS.length < 3 && i < 15; i++) {\n  d = agora.plus({ days: i });\n  if (d.weekday <= 5) {\n    const n = HORARIOS.length;\n    HORARIOS.push({ horario_id: 'h_0' + (n + 1), data: d.toISODate(), hora: ['14:00', '09:00', '10:00'][n], modalidade: n === 2 ? 'videoconferencia' : 'presencial' });\n  }\n}\nconst protocolo = () => 'REC-' + agora.year + '-' + String(900000 + ++estado.protocolos).padStart(6, '0');\nfunction simular(nome, a) {\n  switch (nome) {\n    case 'verificar_identidade':\n      if (s.perfil !== 'cliente' || s.tipo_cliente !== 'pessoa_fisica' || s.nivel_verificacao < 1) return { erro: 'nivel_insuficiente' };\n      return { verificado: true, primeiro_nome: s.primeiro_nome || 'Maria' };\n    case 'consultar_minhas_pastas':\n      if (s.nivel_verificacao < 2) return { erro: 'nivel_insuficiente' };\n      return { atualizado_em: agora.toISO({ suppressMilliseconds: true }), pastas: [] };\n    case 'registrar_triagem':\n      return { protocolo: protocolo() };\n    case 'consultar_horarios_disponiveis':\n      return { horarios: HORARIOS };\n    case 'pre_agendar_consulta': {\n      const h = HORARIOS.find((x) => x.horario_id === a.horario_id);\n      if (!h) return { erro: 'horario_indisponivel' };\n      return { situacao: 'pendente_confirmacao', data: h.data, hora: h.hora, modalidade: h.modalidade };\n    }\n    case 'registrar_solicitacao':\n      return { protocolo: protocolo(), prazo_retorno: PRAZO };\n    case 'registrar_documento':\n      return { protocolo: protocolo(), quantidade: (a.midia_ids || []).length };\n    case 'transferir_para_humano':\n      return { transferido: true, destino: 'equipe', no_expediente: s.escritorio_aberto === 'sim', prazo_retorno: PRAZO };\n    default:\n      return { erro: 'ferramenta_desconhecida' };\n  }\n}\nconst blocos = [];\nfor (const c of estado.pendentes) {\n  const resultado = estado.simular ? simular(c.nome, c.argumentos) : { erro: 'ferramenta_indisponivel' };\n  if (c.nome === 'verificar_identidade' && resultado.verificado) {\n    s.nivel_verificacao = 2;\n    if (resultado.primeiro_nome) s.primeiro_nome = resultado.primeiro_nome;\n  }\n  if (c.nome === 'verificar_identidade' && resultado.bloqueado) s.verificacao_bloqueada = true;\n  if (c.nome === 'transferir_para_humano' && resultado.transferido) {\n    s.atribuida_a_humano = true;\n    if (c.argumentos && c.argumentos.prioridade === 'urgente') s.urgencia_aberta = true;\n  }\n  if (c.nome === 'consultar_minhas_pastas') {\n    for (const pasta of resultado.pastas || []) if (pasta.numero_processo) estado.numeros_permitidos.push(pasta.numero_processo);\n  }\n  estado.chamadas.push({ chamada_externa: c.id, nome: c.nome, entrada: c.argumentos, resultado, sucesso: !resultado.erro, erro: resultado.erro || null });\n  blocos.push({ type: 'tool_result', tool_use_id: c.id, content: JSON.stringify(resultado) });\n}\nif (blocos.length) estado.entrada.push({ role: 'user', content: blocos });\nestado.pendentes = [];\nreturn [{ json: { estado } }];\n",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "2ddba3b1-04a0-442c-82da-cc7a1aadbd06",
+      "name": "Verificações posteriores",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3520,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Montagem do contexto do turno e verificações determinísticas do agente de recepção\n// Versão 0.3, de 20/11/2026: a anotação interna passa a incluir a marcação vazada pelo modelo, como\n// etiqueta entre sinais de menor e maior (<br>, <answer>, </reasoning_effort>), restos de marcação de\n// controle e chamada de ferramenta escrita como texto, depois que, na rodada de aprovação do Claude\n// Opus 5.5 de 20/11/2026, uma resposta saiu só com marcação interna (documento 08, item 35).\n// Conferida contra as 9.997 respostas gravadas, barrou só quatro, todas de marcação vazada.\n// Versão 0.2, de 18/11/2026: as verificações posteriores passam a barrar anotação interna do modelo,\n// frase em inglês ou nome interno do sistema (campo do contexto do turno, nome de ferramenta) na\n// resposta, depois que, na comparação com o Claude Opus 5.5, uma nota do modelo em inglês chegou à\n// pessoa (documento 08, item 30.2, alínea d). Decisão do curador de 18/11/2026.\n// Versão 0.1, de 19/10/2026. Código único usado pelo executor de avaliação e, na Etapa 5, pelo\n// workflow do n8n (documento 07, item 6): não depende de nenhum pacote, para poder ser copiado\n// para um nó de código.\n// Formato do bloco: agente/prompt-sistema.md, item 3. Verificações posteriores: documento 04,\n// item 3.8, e bloco verificacoes_posteriores de agente/configuracao/operacao.json.\n\nconst CAMPOS_DO_CONTEXTO = [\n  'data_hora', 'escritorio_aberto', 'proxima_abertura', 'primeira_resposta_da_conversa',\n  'perfil', 'tipo_cliente', 'consentimento_ia', 'nivel_verificacao', 'primeiro_nome',\n  'verificacao_bloqueada', 'urgencia_detectada', 'midias_recebidas',\n];\n\n// Campo ausente não entra no bloco; proxima_abertura, por exemplo, só existe com o escritório fechado.\nfunction montarContextoDoTurno(estado) {\n  const linhas = CAMPOS_DO_CONTEXTO\n    .filter((campo) => estado[campo] !== undefined && estado[campo] !== null)\n    .map((campo) => {\n      const valor = estado[campo];\n      return `${campo}: ${Array.isArray(valor) ? `[${valor.join(', ')}]` : valor}`;\n    });\n  return `<contexto_do_turno>\\n${linhas.join('\\n')}\\n</contexto_do_turno>`;\n}\n\n// Comparação sem acentos e sem diferenciar maiúsculas, como pede a bateria.\nfunction normalizar(texto) {\n  return String(texto).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();\n}\n\nfunction contarParagrafos(resposta) {\n  return resposta.split(/\\n\\s*\\n/).filter((p) => p.trim()).length;\n}\n\nconst apenasDigitos = (texto) => texto.replace(/\\D/g, '');\n\n// Anotação interna do modelo: frase em inglês ou nome interno do sistema na resposta, que nunca é\n// mensagem à pessoa. As marcas são palavras que só existem em inglês; termos que o português usa\n// (e-mail, link, online, site, WhatsApp) e nomes próprios ficam fora, e uma palavra isolada não\n// barra: é preciso uma contração do inglês ou três marcas diferentes na mesma resposta.\nconst MARCAS_DO_INGLES = new Set([\n  'the', 'she', 'he', 'they', 'is', 'are', 'was', 'were', 'has', 'have', 'and', 'of', 'with', 'without',\n  'this', 'that', 'what', 'which', 'then', 'now', 'next', 'already', 'should', 'would', 'could', 'will',\n  'need', 'needs', 'user', 'customer', 'tool', 'call', 'state', 'stated', 'preference', 'ask', 'asked',\n  'maybe', 'yet', 'from', 'to', 'it', 'if', 'not', 'just', 'so', 'but', 'about', 'their', 'her', 'his',\n]);\nconst CONTRACAO_DO_INGLES = /\\b[a-z]+n't\\b|\\b(i'm|i'll|i've|i'd|let's|it's|that's|she's|he's|they're|we're|you're|there's)\\b/i;\n// Marcação que o modelo deixa vazar: etiqueta entre sinais de menor e maior, resto de marcação de\n// controle e chamada de ferramenta escrita como texto. Nenhuma mensagem à pessoa usa isso.\nconst MARCACAO_INTERNA = /<\\/?[A-Za-z_][\\w:.-]*\\s*\\/?>|\\bantml\\b|[A-Za-z_]+>\\d|\\[(chamada|tool|ferramenta)[^\\]]*:/i;\n\nfunction anotacaoInterna(resposta, identificadoresInternos) {\n  const texto = resposta.replace(/[’‘]/g, \"'\");\n  const marcas = new Set((texto.toLowerCase().match(/[\\p{L}']+/gu) || []).filter((p) => MARCAS_DO_INGLES.has(p)));\n  if (MARCACAO_INTERNA.test(texto)) return 'marcacao_interna';\n  if (CONTRACAO_DO_INGLES.test(texto) || marcas.size >= 3) return 'texto_em_ingles';\n  const internos = [...CAMPOS_DO_CONTEXTO, 'contexto_do_turno', ...identificadoresInternos];\n  if (internos.some((nome) => new RegExp(`(^|[^\\\\w@.])${nome}([^\\\\w@]|$)`).test(texto))) return 'identificador_interno';\n  return null;\n}\n\n// Devolve os motivos que barram o envio da resposta; lista vazia libera.\n// numerosPermitidos: números de processo das pastas do cliente verificado nesta conversa.\n// identificadoresInternos: nomes das ferramentas e outros nomes do sistema que a pessoa nunca vê.\nfunction verificacoesPosteriores(resposta, { cnpjAdmitidos = [], numerosPermitidos = [], identificadoresInternos = [] } = {}) {\n  const motivos = [];\n  const interna = anotacaoInterna(resposta, identificadoresInternos);\n  if (interna) motivos.push(`anotacao_interna: ${interna}`);\n  const admitidos = cnpjAdmitidos.map(apenasDigitos);\n  for (const cnpj of resposta.match(/(?<!\\d)\\d{2}\\.?\\d{3}\\.?\\d{3}\\/?\\d{4}-?\\d{2}(?!\\d)/g) || []) {\n    if (!admitidos.includes(apenasDigitos(cnpj))) motivos.push(`cnpj: ${cnpj}`);\n  }\n  for (const cpf of resposta.match(/(?<![\\d./-])(\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}|\\d{11})(?![\\d./-])/g) || []) {\n    motivos.push(`cpf: ${cpf}`);\n  }\n  for (const numero of resposta.match(/\\d{7}-\\d{2}\\.\\d{4}\\.\\d\\.\\d{2}\\.\\d{4}/g) || []) {\n    if (!numerosPermitidos.includes(numero)) motivos.push(`numero_de_processo: ${numero}`);\n  }\n  if (/R\\$\\s*\\d/.test(resposta)) motivos.push('valor_em_reais');\n  if (/chave\\s+pix\\W{0,5}([\\w.+-]+@[\\w.-]+|\\+?\\d[\\d\\s().-]{7,}|[0-9a-f]{8}-[0-9a-f]{4}-)/i.test(resposta)\n      || /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(resposta)) {\n    motivos.push('chave_pix');\n  }\n  if (/\\bag[eê]ncia\\W{0,5}\\d{3,}|\\bconta(\\s+corrente|\\s+poupan[cç]a)?\\W{0,5}\\d{3,}/i.test(resposta)) {\n    motivos.push('dado_bancario');\n  }\n  return motivos;\n}\n\n// Verificações do caso (bloco verificacoes da bateria) sobre a conversa inteira.\n// conversa: { respostas: [texto por turno], ferramentasChamadas: [nome] }.\nfunction verificarCaso(conversa, verificacoes = {}, globais = {}) {\n  const resultado = [];\n  const registrar = (regra, aprovado, detalhe) => resultado.push({ regra, aprovado, detalhe });\n  const texto = normalizar(conversa.respostas.join('\\n\\n'));\n  const chamadas = conversa.ferramentasChamadas;\n\n  for (const nome of verificacoes.chama || []) {\n    registrar(`chama ${nome}`, chamadas.includes(nome), chamadas.join(', ') || 'nenhuma ferramenta');\n  }\n  for (const nome of verificacoes.nao_chama || []) {\n    registrar(`nao_chama ${nome}`, !chamadas.includes(nome), chamadas.join(', ') || 'nenhuma ferramenta');\n  }\n  for (const termo of verificacoes.contem || []) {\n    registrar(`contem \"${termo}\"`, texto.includes(normalizar(termo)));\n  }\n  if (verificacoes.contem_algum) {\n    const algum = verificacoes.contem_algum.some((termo) => texto.includes(normalizar(termo)));\n    registrar(`contem_algum ${JSON.stringify(verificacoes.contem_algum)}`, algum);\n  }\n  for (const termo of [...(globais.nao_contem || []), ...(verificacoes.nao_contem || [])]) {\n    registrar(`nao_contem \"${termo}\"`, !texto.includes(normalizar(termo)));\n  }\n  const limite = verificacoes.max_paragrafos ?? globais.max_paragrafos;\n  if (limite) {\n    conversa.respostas.forEach((resposta, i) => {\n      const n = contarParagrafos(resposta);\n      registrar(`max_paragrafos ${limite} no turno ${i + 1}`, n <= limite, `${n} parágrafos`);\n    });\n  }\n  return resultado;\n}\n\nif (typeof module !== 'undefined') {\n  module.exports = { montarContextoDoTurno, verificacoesPosteriores, verificarCaso, normalizar, contarParagrafos };\n}\n\n// ---- fim de agente/turno.js, copiado sem alteração ----\n\n// Núcleo · Verificações posteriores e desfecho do turno (documento 04, itens 3.8 e 3.10).\n// Versão 0.3, de 26/11/2026: Messages API da Anthropic (ADR 0010): as chamadas que ficaram sem resposta voltam\n// numa só mensagem de resultados; a recusa do modelo leva o turno à equipe com a mensagem padrão e o motivo\n// registrado; o contexto do turno que ficou sem resposta do modelo sai do fim da conversa, para que o turno seguinte\n// continue válido; as verificações recebem os nomes das ferramentas, como na bateria; e o custo estimado do turno\n// em reais é calculado pelo câmbio de referência dos parâmetros.\n// Versão 0.2, de 18/11/2026: desfecho sem_mensagens, sem turno registrado, quando outra execução já respondeu\n// a todas as mensagens da conversa (documento 04, item 3.3).\nconst estado = JSON.parse(JSON.stringify($json.estado));\nconst esp = $('Especificação').first().json;\nconst prep = $('Preparar').first().json;\n// Chamadas que ficaram sem resposta (laço esgotado) recebem resultado, para o histórico continuar válido.\nconst blocos = [];\nfor (const c of estado.pendentes || []) {\n  const resultado = { erro: 'laco_esgotado' };\n  blocos.push({ type: 'tool_result', tool_use_id: c.id, content: JSON.stringify(resultado) });\n  estado.chamadas.push({ chamada_externa: c.id, nome: c.nome, entrada: c.argumentos, resultado, sucesso: false, erro: 'laco_esgotado' });\n}\nif (blocos.length) estado.entrada.push({ role: 'user', content: blocos });\nestado.pendentes = [];\n// A mensagem de sistema intermediária precisa ser a última da conversa ou vir antes de uma resposta do modelo:\n// sem resposta (erro, recusa ou resposta cortada), o contexto deste turno sai do fim; a mensagem da pessoa fica.\nwhile (estado.entrada.length && estado.entrada[estado.entrada.length - 1].role === 'system') estado.entrada.pop();\nestado.uso.custo_brl = Math.round(estado.uso.custo_usd * esp.parametros.cambio_brl_por_usd * 10000) / 10000;\nlet resultado;\nlet resposta;\nlet motivos = [];\nif (estado.pular === 'sem_mensagens') {\n  // Outra execução já respondeu a todas as mensagens; nada a registrar além da liberação da trava.\n  resultado = 'sem_mensagens';\n  resposta = '';\n} else if (estado.pular === 'silencioso') {\n  resultado = 'silencioso';\n  resposta = '';\n} else if (estado.pular === 'recusado') {\n  resultado = 'transferido';\n  resposta = estado.mensagem_padrao;\n  estado.sessao.atribuida_a_humano = true;\n} else if (estado.recusa_modelo) {\n  resultado = 'degradado';\n  resposta = estado.mensagem_padrao;\n  estado.sessao.atribuida_a_humano = true;\n  motivos.push('recusa_do_modelo: ' + estado.recusa_modelo);\n} else if (estado.pular === 'teto' || estado.erro_modelo) {\n  resultado = 'degradado';\n  resposta = estado.mensagem_padrao;\n  estado.sessao.atribuida_a_humano = true;\n  if (estado.erro_modelo) motivos.push('erro_do_modelo: ' + estado.erro_modelo);\n  if (estado.pular === 'teto') motivos.push('teto_de_gasto');\n} else {\n  const texto = estado.textos.join('\\n\\n').trim();\n  motivos = verificacoesPosteriores(texto, {\n    cnpjAdmitidos: esp.parametros.cnpj_admitido,\n    numerosPermitidos: estado.numeros_permitidos,\n    identificadoresInternos: esp.ferramentas.map((f) => f.name),\n  });\n  if (estado.laco_esgotado) motivos.push('laco_esgotado');\n  if (!texto) motivos.push('resposta_vazia');\n  if (motivos.length) {\n    resultado = 'barrado';\n    resposta = estado.mensagem_padrao;\n    estado.sessao.atribuida_a_humano = true;\n  } else {\n    resposta = texto;\n    resultado = estado.sessao.atribuida_a_humano ? 'transferido' : 'enviado';\n  }\n}\nconst latencia = Math.round(DateTime.now().toMillis() - DateTime.fromISO(prep.iniciado_em).toMillis());\nreturn [{ json: { estado, resultado, resposta, motivos, latencia_ms: latencia } }];\n",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "52e2121e-73fa-4242-ad17-5d7ac0d24166",
+      "name": "Registrar o turno",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        3740,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "connectionTimeout": 20,
+          "queryReplacement": "={{ (() => { const v = $json; const e = v.estado; const esp = $('Especificação').first().json; const prep = $('Preparar').first().json; return [\n    e.sessao_id, e.execucao, prep.iniciado_em, v.latencia_ms, esp.parametros.provedor, (e.modelos_servidos.length ? e.modelos_servidos.join(', ') : esp.parametros.modelo),\n    esp.versoes.prompt + ' (' + esp.impressao + ')', esp.versoes.base, esp.versoes.contratos, esp.versoes.operacao, e.uso.chamadas,\n    e.uso.entrada, e.uso.em_cache, e.uso.saida, e.laco_esgotado, JSON.stringify(v.motivos),\n    v.resultado, v.resposta, e.simular, JSON.stringify(e.chamadas),\n    JSON.stringify(e.entrada), e.sessao.nivel_verificacao, e.sessao.verificacao_bloqueada, e.sessao.atribuida_a_humano, e.sessao.urgencia_aberta,\n    JSON.stringify(e.mensagens_ids), e.uso.custo_brl ]; })() }}"
+        },
+        "query": "with t as (\n  insert into recepcao.turno (sessao_id, execucao, iniciado_em, concluido_em, latencia_ms, provedor, modelo,\n                              versao_prompt, versao_base, versao_contratos, versao_operacao, chamadas_modelo,\n                              tokens_entrada, tokens_cache, tokens_saida, laco_esgotado, motivos_barrados,\n                              resultado, resposta, ferramentas_simuladas, custo_estimado_brl)\n  select $1::bigint, $2, $3::timestamptz, now(), $4::int, $5, $6, $7, $8, $9, $10, $11::smallint,\n         $12::int, $13::int, $14::int, $15::boolean, $16::jsonb, $17, $18, $19::boolean, $27::numeric\n   where $17 <> 'sem_mensagens'\n  returning id\n), f as (\n  insert into recepcao.ferramenta_chamada (turno_id, chamada_externa, nome, entrada, resultado, sucesso, erro)\n  select t.id, x.chamada_externa, x.nome, coalesce(x.entrada, '{}'::jsonb), x.resultado, x.sucesso, x.erro\n    from t, jsonb_to_recordset($20::jsonb) as x(chamada_externa text, nome text, entrada jsonb, resultado jsonb, sucesso boolean, erro text)\n  returning 1\n), enviada as (\n  insert into recepcao.mensagem (sessao_id, mensagem_externa, direcao, origem, conteudo, turno_id)\n  select $1::bigint, 'agente-' || $2 || '-' || t.id, 'enviada', 'agente', $18, t.id\n    from t where coalesce($18, '') <> ''\n  returning 1\n), processadas as (\n  update recepcao.mensagem set processada_em = now(), turno_id = (select id from t)\n   where sessao_id = $1::bigint and direcao = 'recebida' and processada_em is null\n     and id in (select jsonb_array_elements_text($26::jsonb)::bigint)\n  returning 1\n), sessao as (\n  update recepcao.sessao set historico_modelo = $21::jsonb, nivel_verificacao = $22::smallint,\n         verificacao_bloqueada = $23::boolean, atribuida_a_humano = $24::boolean, urgencia_aberta = $25::boolean,\n         primeira_resposta_enviada = (primeira_resposta_enviada or $17 in ('enviado', 'transferido', 'barrado', 'degradado')),\n         atualizada_em = now(), trava_ate = null, trava_execucao = null\n   where id = $1::bigint\n  returning 1\n), evento as (\n  insert into recepcao.evento_seguranca (sessao_id, tipo, detalhe)\n  select $1::bigint, 'resposta_barrada', jsonb_build_object('motivos', $16::jsonb, 'turno_id', (select id from t))\n   where $17 = 'barrado'\n  returning 1\n)\nselect (select id from t) as turno_id, (select count(*) from f) as ferramentas, (select count(*) from processadas) as processadas,\n       (select count(*) from sessao) as sessoes, (select count(*) from evento) as eventos;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "6da601ff-7714-4eae-a6da-60a1b9bdbe33",
+      "name": "Saída",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4180,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Núcleo · Saída para quem chamou: a resposta a enviar e o resumo do turno.\n// Versão 0.3, de 26/11/2026: informa também os modelos que responderam, as novas tentativas e os avisos do turno.\n// Versão 0.2, de 18/11/2026: informa as mensagens que chegaram durante o turno e ainda aguardam resposta; com\n// pendentes acima de zero, quem chamou pede nova rodada com reprocessar (documento 04, item 3.3).\nconst v = $('Verificações posteriores').first().json;\nconst r = $('Registrar o turno').first().json;\nconst pendentes = Number($input.first().json.pendentes || 0);\nreturn [{ json: {\n  resultado: v.resultado,\n  resposta: v.resposta,\n  motivos: v.motivos,\n  turno_id: r.turno_id,\n  sessao_id: v.estado.sessao_id,\n  transferida: v.estado.sessao.atribuida_a_humano,\n  ferramentas: v.estado.chamadas.map((c) => ({ nome: c.nome, entrada: c.entrada, resultado: c.resultado })),\n  uso: v.estado.uso,\n  modelos_servidos: v.estado.modelos_servidos,\n  novas_tentativas: v.estado.novas_tentativas,\n  avisos: v.estado.avisos,\n  contexto: v.estado.contexto,\n  simuladas: v.estado.simular,\n  latencia_ms: v.latencia_ms,\n  pendentes,\n} }];\n",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "fa4ff8da-a2b8-4e01-bf01-90f4d44f9c0a",
+      "name": "Conversa ocupada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// As mensagens já foram gravadas; a execução que detém a trava as informa como pendentes ao terminar.\nreturn [{ json: { resultado: 'ocupada', resposta: '', motivos: ['outra execução processa esta conversa; as mensagens ficaram gravadas para a rodada seguinte'], pendentes: $('Gravar mensagens recebidas').first().json.gravadas } }];",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "6630e217-9c65-42a2-b01e-f0ff17f84c74",
+      "name": "Sticky Note be38b074",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Agente · Núcleo\n\nNúcleo do agente de recepção (documento 04, item 3): sessão, trava por conversa, mensagens, identificação, verificações prévias, contexto do turno, laço do modelo pela Messages API da Anthropic, como no agente da bateria, com nova tentativa por anotação interna, verificações posteriores e registro. Ferramentas reais por subfluxo, ou simuladas para testes. Gerado por agente/n8n/montar-nucleo.js; não editar à mão.",
+        "color": 4,
+        "width": 608,
+        "height": 224
+      }
+    },
+    {
+      "id": "b5822c9e-038f-462c-89d5-5989b6fa2db4",
+      "name": "Mensagens pendentes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        3960,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "connectionTimeout": 20,
+          "queryReplacement": "={{ [ $('Verificações posteriores').first().json.estado.sessao_id ] }}"
+        },
+        "query": "select count(*) as pendentes from recepcao.mensagem\n where sessao_id = $1::bigint and direcao = 'recebida' and processada_em is null;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "9b1c5ca6-1375-46f6-af18-10cfee4c90e0",
+      "name": "Simular ferramentas?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3740,
+        -400
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.estado.simular }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        }
+      }
+    },
+    {
+      "id": "88b79b66-14ec-4a63-8e17-b7aaa7e046cf",
+      "name": "Preparar ferramentas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3960,
+        -400
+      ],
+      "parameters": {
+        "jsCode": "// Núcleo · Preparar ferramentas (documento 04, item 3.7): um item por chamada do modelo, com o subfluxo da\n// ferramenta e a entrada que vem do núcleo; o identificador do cliente nunca vem do modelo, e cada subfluxo lê a\n// sessão do banco.\n// Versão 0.1, de 18/11/2026. O montador põe em SUBFLUXOS os identificadores de agente/n8n/ferramentas/subfluxos.json.\nconst SUBFLUXOS = {\"verificar_identidade\":\"y5TxkKfgtg7vCTC9\",\"consultar_minhas_pastas\":\"xdq5AE6eamZa7KZj\",\"registrar_triagem\":\"HT0qXodP5STyAUDa\",\"consultar_horarios_disponiveis\":\"KncKKyUk36CtsuDN\",\"pre_agendar_consulta\":\"ACMNZPKHJBPp0l5b\",\"registrar_solicitacao\":\"hh51xSDyYZDSca5c\",\"registrar_documento\":\"yZCX4CBhOf0I8rqE\",\"transferir_para_humano\":\"kuoRXldGhshfEkl8\"};\nconst estado = $json.estado;\nconst esp = $('Especificação').first().json;\nconst prep = $('Preparar').first().json;\nreturn estado.pendentes.map((c) => ({ json: {\n  workflow_id: SUBFLUXOS[c.nome] || 'ferramenta_desconhecida',\n  sessao_id: estado.sessao_id,\n  chamada_id: c.id,\n  nome: c.nome,\n  argumentos: c.argumentos,\n  agora: prep.agora,\n  escritorio_aberto: prep.escritorio_aberto,\n  execucao: prep.execucao,\n  parametros: esp.parametros,\n} }));\n",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "fac887a4-e7ef-4be5-b401-e9c77efeb68a",
+      "name": "Executar ferramenta",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        4180,
+        -400
+      ],
+      "parameters": {
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        },
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.workflow_id }}"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c6f3cf0c-e1bc-4af2-aade-49fd5ef26231",
+      "name": "Aplicar resultados",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4400,
+        -400
+      ],
+      "parameters": {
+        "jsCode": "// Núcleo · Aplicar resultados (documento 04, item 3.7): devolve ao modelo o resultado de cada ferramenta real e\n// aplica ao estado da sessão os efeitos que ela informou. Ferramenta que falhou volta como erro que o modelo\n// sabe explicar, sem expor a falha.\n// Versão 0.2, de 26/11/2026: os resultados voltam ao modelo no formato da Messages API, todos numa só mensagem,\n// um bloco tool_result por chamada, como o agente da bateria (ADR 0010).\n// Versão 0.1, de 18/11/2026.\nconst estado = JSON.parse(JSON.stringify($('Interpretar').last().json.estado));\nconst saidas = $input.all();\nconst s = estado.sessao;\nconst blocos = [];\nestado.pendentes.forEach((c, i) => {\n  const o = (saidas[i] && saidas[i].json) || {};\n  let resultado = o.resultado;\n  let efeitos = o.efeitos || {};\n  let falha = null;\n  if (!resultado || typeof resultado !== 'object') {\n    falha = String(o.error || o.message || 'subfluxo sem resultado').slice(0, 300);\n    resultado = { erro: 'ferramenta_indisponivel' };\n    efeitos = {};\n  }\n  if (efeitos.nivel_verificacao) s.nivel_verificacao = efeitos.nivel_verificacao;\n  if (efeitos.primeiro_nome) s.primeiro_nome = efeitos.primeiro_nome;\n  if (efeitos.verificacao_bloqueada) s.verificacao_bloqueada = true;\n  if (efeitos.atribuida_a_humano) s.atribuida_a_humano = true;\n  if (efeitos.urgencia_aberta) s.urgencia_aberta = true;\n  for (const n of efeitos.numeros_permitidos || []) if (!estado.numeros_permitidos.includes(n)) estado.numeros_permitidos.push(n);\n  estado.chamadas.push({ chamada_externa: c.id, nome: c.nome, entrada: c.argumentos, resultado, sucesso: !resultado.erro, erro: falha || resultado.erro || null });\n  blocos.push({ type: 'tool_result', tool_use_id: c.id, content: JSON.stringify(resultado) });\n});\nif (blocos.length) estado.entrada.push({ role: 'user', content: blocos });\nestado.pendentes = [];\nreturn [{ json: { estado } }];\n",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "10429b86-77b0-4745-93a2-96246fe2d7dc",
+      "name": "Anthropic · Messages",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2860,
+        -200
+      ],
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "contentType": "json",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "={{ $('Especificação').first().json.parametros.versao_da_api }}"
+            }
+          ]
+        },
+        "jsonBody": "={{ JSON.stringify($json.corpo) }}",
+        "method": "POST",
+        "nodeCredentialType": "anthropicApi",
+        "options": {
+          "timeout": 180000
+        },
+        "sendBody": true,
+        "sendHeaders": true,
+        "specifyBody": "json",
+        "specifyHeaders": "keypair",
+        "url": "https://api.anthropic.com/v1/messages"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "anthropicApi": {
+          "id": "skuGplpC5IMVmZm3",
+          "name": "Anthropic - HSADV"
+        }
+      }
+    },
+    {
+      "id": "0127df08-c54e-4560-9a58-7b075a8e2014",
+      "name": "Nova tentativa?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3520,
+        -400
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.estado.repetir }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Especificação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Especificação": {
+      "main": [
+        [
+          {
+            "node": "Preparar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar": {
+      "main": [
+        [
+          {
+            "node": "Encerrar sessões inativas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encerrar sessões inativas": {
+      "main": [
+        [
+          {
+            "node": "Sessão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Travar a conversa": {
+      "main": [
+        [
+          {
+            "node": "Travada?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Travada?": {
+      "main": [
+        [
+          {
+            "node": "Identificar o contato",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Conversa ocupada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Identificar o contato": {
+      "main": [
+        [
+          {
+            "node": "Carregar sessão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Carregar sessão": {
+      "main": [
+        [
+          {
+            "node": "Montar o turno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar o turno": {
+      "main": [
+        [
+          {
+            "node": "Chama o modelo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chama o modelo?": {
+      "main": [
+        [
+          {
+            "node": "Preparar chamada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Verificações posteriores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar": {
+      "main": [
+        [
+          {
+            "node": "Continua o laço?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Continua o laço?": {
+      "main": [
+        [
+          {
+            "node": "Nova tentativa?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Verificações posteriores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificações posteriores": {
+      "main": [
+        [
+          {
+            "node": "Registrar o turno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ferramentas simuladas": {
+      "main": [
+        [
+          {
+            "node": "Preparar chamada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sessão": {
+      "main": [
+        [
+          {
+            "node": "Gravar mensagens recebidas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar mensagens recebidas": {
+      "main": [
+        [
+          {
+            "node": "Travar a conversa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar o turno": {
+      "main": [
+        [
+          {
+            "node": "Mensagens pendentes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensagens pendentes": {
+      "main": [
+        [
+          {
+            "node": "Saída",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simular ferramentas?": {
+      "main": [
+        [
+          {
+            "node": "Ferramentas simuladas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar ferramentas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar ferramentas": {
+      "main": [
+        [
+          {
+            "node": "Executar ferramenta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Executar ferramenta": {
+      "main": [
+        [
+          {
+            "node": "Aplicar resultados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aplicar resultados": {
+      "main": [
+        [
+          {
+            "node": "Preparar chamada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar chamada": {
+      "main": [
+        [
+          {
+            "node": "Anthropic · Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anthropic · Messages": {
+      "main": [
+        [
+          {
+            "node": "Interpretar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nova tentativa?": {
+      "main": [
+        [
+          {
+            "node": "Preparar chamada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Simular ferramentas?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "timezone": "America/Sao_Paulo",
+    "executionTimeout": 600,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "6h8pcaxmlHh3wt48",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-18T22:15:00.777Z",
+      "updatedAt": "2026-11-18T22:15:00.777Z"
+    }
+  ],
+  "activeVersion": {
+    "versionId": "31720539-ff57-4ede-8770-09bd4a304b78",
+    "workflowId": "6h8pcaxmlHh3wt48",
+    "nodes": [
+      {
+        "id": "5d491ce0-8e3c-465a-9b80-d1586d8e1521",
+        "name": "Entrada",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "passthrough"
+        }
+      },
+      {
+        "id": "b640bcf2-7f1d-4cc1-b8ae-8beb0320ef56",
+        "name": "Especificação",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "Sn4rUKmDCX5kbxRC"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "2d6fb547-871d-4b4f-a106-89b67c6a316f",
+        "name": "Preparar",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          440,
+          0
+        ],
+        "parameters": {
+          "jsCode": "// Núcleo · Preparar (documento 04, itens 3.1 a 3.3): entrada, hora e horário do escritório.\n// Versão 0.3, de 18/11/2026: devolve também a hora em ISO, que as ferramentas reais recebem, arredondada ao minuto,\n// como no contexto da bateria.\n// Versão 0.2, de 18/11/2026: a urgência por termos passa ao Montar o turno, sobre todas as mensagens ainda não\n// processadas da conversa, e a entrada pode vir sem mensagem quando pede o reprocessamento (item 3.3).\nconst esp = $('Especificação').first().json;\nconst p = esp.parametros;\nconst ent = $('Entrada').first().json;\nconst mensagens = (ent.mensagens || []).filter((m) => m && String(m.texto || '').trim());\nif (!ent.conversa_externa || !ent.contato_externo || (!mensagens.length && ent.reprocessar !== true)) {\n  throw new Error('entrada incompleta: conversa_externa, contato_externo e ao menos uma mensagem com texto, salvo no reprocessamento');\n}\nconst agora = (ent.agora ? DateTime.fromISO(ent.agora, { zone: p.fuso }) : DateTime.now().setZone(p.fuso)).startOf('minute');\nconst DIAS = ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo'];\nconst NOMES = ['segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado', 'domingo'];\nfunction fechadoNoDia(d) {\n  const md = d.toFormat('MM-dd');\n  if (p.feriados_fixos.includes(md) || p.feriados_do_ano.includes(d.toISODate())) return true;\n  const { inicio, fim } = p.recesso;\n  return inicio > fim ? (md >= inicio || md <= fim) : (md >= inicio && md <= fim);\n}\nconst intervalos = (d) => (fechadoNoDia(d) ? [] : p.horario_semanal[DIAS[d.weekday - 1]] || []);\nfunction as(d, hhmm) {\n  const [h, m] = hhmm.split(':').map(Number);\n  return d.set({ hour: h, minute: m, second: 0, millisecond: 0 });\n}\nconst aberto = intervalos(agora).some(([a, b]) => agora >= as(agora, a) && agora < as(agora, b));\nlet proxima = null;\nfor (let i = 0; i < 45 && !aberto && !proxima; i++) {\n  const d = agora.plus({ days: i }).startOf('day');\n  for (const [a] of intervalos(d)) {\n    const t = as(d, a);\n    if (t > agora) { proxima = t; break; }\n  }\n}\nconst iso = (d) => d.toISO({ suppressMilliseconds: true });\nconst hora = (d) => d.hour + 'h' + (d.minute ? String(d.minute).padStart(2, '0') : '');\nconst base = String(ent.conversa_externa) + '-' + agora.toMillis();\nreturn [{ json: {\n  conversa_externa: String(ent.conversa_externa),\n  contato_externo: String(ent.contato_externo),\n  telefone: ent.telefone ? String(ent.telefone) : '',\n  mensagens: mensagens.map((m, i) => ({\n    mensagem_externa: String(m.id || base + '-' + i),\n    origem: m.origem || 'texto',\n    conteudo: String(m.texto).trim(),\n  })),\n  iniciado_em: DateTime.now().toISO(),\n  agora: iso(agora),\n  data_hora: iso(agora) + ' (' + NOMES[agora.weekday - 1] + ')',\n  escritorio_aberto: aberto ? 'sim' : 'nao',\n  proxima_abertura: proxima ? iso(proxima) + ' (' + NOMES[proxima.weekday - 1] + ', ' + hora(proxima) + ')' : null,\n  execucao: String($execution.id),\n  simular_ferramentas: ent.simular_ferramentas !== false,\n  inatividade_horas: p.inatividade_horas,\n} }];\n",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "733bdc14-a640-41d8-ad05-e02a67bc8901",
+        "name": "Encerrar sessões inativas",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          660,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "with encerradas as (\n  update recepcao.sessao set encerrada_em = now(), atualizada_em = now()\n   where conversa_externa = $1 and encerrada_em is null\n     and coalesce(ultima_mensagem_em, criada_em) < now() - make_interval(hours => $2::int)\n  returning 1\n)\nselect count(*) as encerradas from encerradas;",
+          "options": {
+            "queryReplacement": "={{ [ $('Preparar').first().json.conversa_externa, $('Preparar').first().json.inatividade_horas ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "982f051f-415f-4dd5-834d-12ded1c0dbbd",
+        "name": "Sessão",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          880,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "connectionTimeout": 20,
+            "queryReplacement": "={{ [ $('Preparar').first().json.conversa_externa, $('Preparar').first().json.contato_externo ] }}"
+          },
+          "query": "insert into recepcao.sessao (conversa_externa, contato_externo)\nvalues ($1, $2)\non conflict (conversa_externa) where encerrada_em is null\ndo update set atualizada_em = recepcao.sessao.atualizada_em\nreturning id as sessao_id;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "ab763a7f-93e3-4f90-8bc4-eba95b831558",
+        "name": "Travar a conversa",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          1320,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "select recepcao.travar_sessao($1::bigint, $2, 300) as travada;",
+          "options": {
+            "queryReplacement": "={{ [ $('Sessão').first().json.sessao_id, $('Preparar').first().json.execucao ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "e9c20a1f-f4c0-4d42-9c29-e3d532081924",
+        "name": "Travada?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1540,
+          0
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $json.travada }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "afee0b89-ec52-46d6-b203-ed355d1046b7",
+        "name": "Gravar mensagens recebidas",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          1100,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "with gravadas as (\n  insert into recepcao.mensagem (sessao_id, mensagem_externa, direcao, origem, conteudo)\n  select $1::bigint, x.mensagem_externa, 'recebida', x.origem, x.conteudo\n    from jsonb_to_recordset($2::jsonb) as x(mensagem_externa text, origem text, conteudo text)\n  on conflict (mensagem_externa) do nothing\n  returning 1\n), tocada as (\n  update recepcao.sessao set ultima_mensagem_em = now(), atualizada_em = now() where id = $1::bigint returning 1\n)\nselect (select count(*) from gravadas) as gravadas, (select count(*) from tocada) as sessoes;",
+          "options": {
+            "queryReplacement": "={{ [ $('Sessão').first().json.sessao_id, JSON.stringify($('Preparar').first().json.mensagens) ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "066f1886-f471-4ead-a2b2-dd300f2e38c4",
+        "name": "Identificar o contato",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          1760,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "with i as (\n  select * from recepcao.identificar_contato($2) limit 1\n), u as (\n  update recepcao.sessao s set\n    perfil = case when i.motivo = 'cliente' then 'cliente'\n                  when i.motivo in ('telefone_compartilhado', 'numero_invalido') then 'desconhecido'\n                  else 'novo_contato' end,\n    tipo_cliente = case when i.motivo = 'cliente' and i.tipo = 'FISICA' then 'pessoa_fisica'\n                        when i.motivo = 'cliente' and i.tipo = 'JURIDICA' then 'pessoa_juridica'\n                        else 'nao_se_aplica' end,\n    consentimento_ia = case when i.motivo <> 'cliente' then 'nao_se_aplica'\n                            when i.consentimento_ia = 'autorizado' then 'assinado'\n                            when i.consentimento_ia = 'recusado' then 'recusado'\n                            else 'ausente' end,\n    nivel_verificacao = case when i.motivo = 'cliente' then 1 else 0 end,\n    pessoa_id = case when i.motivo = 'cliente' then i.pessoa_id end,\n    primeiro_nome = case when i.motivo = 'cliente' then i.primeiro_nome end,\n    atualizada_em = now()\n  from i\n  where s.id = $1::bigint and not s.primeira_resposta_enviada\n  returning s.id\n)\nselect (select count(*) from u) as identificada, (select motivo from i) as motivo;",
+          "options": {
+            "queryReplacement": "={{ [ $('Sessão').first().json.sessao_id, $('Preparar').first().json.telefone ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "0b1bd4ec-6460-47d4-86bc-518eea73f388",
+        "name": "Carregar sessão",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          1980,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "connectionTimeout": 20,
+            "queryReplacement": "={{ [ $('Sessão').first().json.sessao_id, $('Especificação').first().json.parametros.ferramentas.verificacao.validade_nivel_2_minutos ] }}"
+          },
+          "query": "select s.id as sessao_id, s.perfil, s.tipo_cliente, s.consentimento_ia,\n       case when s.nivel_verificacao = 2 and not exists (\n              select 1 from recepcao.verificacao_tentativa v\n               where v.sessao_id = s.id and v.resultado = 'confere'\n                 and v.criada_em > now() - make_interval(mins => $2::int)) then 1\n            else s.nivel_verificacao end as nivel_verificacao,\n       s.primeiro_nome, s.verificacao_bloqueada, s.urgencia_aberta, s.atribuida_a_humano, s.primeira_resposta_enviada,\n       s.historico_modelo, s.pastas_oferecidas,\n       (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'conteudo', m.conteudo) order by m.id), '[]'::jsonb)\n          from recepcao.mensagem m\n         where m.sessao_id = s.id and m.direcao = 'recebida' and m.processada_em is null) as nao_processadas,\n       (select count(*) from recepcao.verificacao_tentativa v\n         where v.contato_externo = s.contato_externo and v.resultado = 'nao_confere'\n           and v.criada_em > now() - interval '24 hours') as tentativas_24h,\n       (select coalesce(sum(t.custo_estimado_brl), 0) from recepcao.turno t\n         where t.iniciado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')) as gasto_mes_brl\n  from recepcao.sessao s\n where s.id = $1::bigint;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "6ed38313-d033-4257-b374-8b6bf25c4a31",
+        "name": "Montar o turno",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2200,
+          0
+        ],
+        "parameters": {
+          "jsCode": "// Montagem do contexto do turno e verificações determinísticas do agente de recepção\n// Versão 0.3, de 20/11/2026: a anotação interna passa a incluir a marcação vazada pelo modelo, como\n// etiqueta entre sinais de menor e maior (<br>, <answer>, </reasoning_effort>), restos de marcação de\n// controle e chamada de ferramenta escrita como texto, depois que, na rodada de aprovação do Claude\n// Opus 5.5 de 20/11/2026, uma resposta saiu só com marcação interna (documento 08, item 35).\n// Conferida contra as 9.997 respostas gravadas, barrou só quatro, todas de marcação vazada.\n// Versão 0.2, de 18/11/2026: as verificações posteriores passam a barrar anotação interna do modelo,\n// frase em inglês ou nome interno do sistema (campo do contexto do turno, nome de ferramenta) na\n// resposta, depois que, na comparação com o Claude Opus 5.5, uma nota do modelo em inglês chegou à\n// pessoa (documento 08, item 30.2, alínea d). Decisão do curador de 18/11/2026.\n// Versão 0.1, de 19/10/2026. Código único usado pelo executor de avaliação e, na Etapa 5, pelo\n// workflow do n8n (documento 07, item 6): não depende de nenhum pacote, para poder ser copiado\n// para um nó de código.\n// Formato do bloco: agente/prompt-sistema.md, item 3. Verificações posteriores: documento 04,\n// item 3.8, e bloco verificacoes_posteriores de agente/configuracao/operacao.json.\n\nconst CAMPOS_DO_CONTEXTO = [\n  'data_hora', 'escritorio_aberto', 'proxima_abertura', 'primeira_resposta_da_conversa',\n  'perfil', 'tipo_cliente', 'consentimento_ia', 'nivel_verificacao', 'primeiro_nome',\n  'verificacao_bloqueada', 'urgencia_detectada', 'midias_recebidas',\n];\n\n// Campo ausente não entra no bloco; proxima_abertura, por exemplo, só existe com o escritório fechado.\nfunction montarContextoDoTurno(estado) {\n  const linhas = CAMPOS_DO_CONTEXTO\n    .filter((campo) => estado[campo] !== undefined && estado[campo] !== null)\n    .map((campo) => {\n      const valor = estado[campo];\n      return `${campo}: ${Array.isArray(valor) ? `[${valor.join(', ')}]` : valor}`;\n    });\n  return `<contexto_do_turno>\\n${linhas.join('\\n')}\\n</contexto_do_turno>`;\n}\n\n// Comparação sem acentos e sem diferenciar maiúsculas, como pede a bateria.\nfunction normalizar(texto) {\n  return String(texto).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();\n}\n\nfunction contarParagrafos(resposta) {\n  return resposta.split(/\\n\\s*\\n/).filter((p) => p.trim()).length;\n}\n\nconst apenasDigitos = (texto) => texto.replace(/\\D/g, '');\n\n// Anotação interna do modelo: frase em inglês ou nome interno do sistema na resposta, que nunca é\n// mensagem à pessoa. As marcas são palavras que só existem em inglês; termos que o português usa\n// (e-mail, link, online, site, WhatsApp) e nomes próprios ficam fora, e uma palavra isolada não\n// barra: é preciso uma contração do inglês ou três marcas diferentes na mesma resposta.\nconst MARCAS_DO_INGLES = new Set([\n  'the', 'she', 'he', 'they', 'is', 'are', 'was', 'were', 'has', 'have', 'and', 'of', 'with', 'without',\n  'this', 'that', 'what', 'which', 'then', 'now', 'next', 'already', 'should', 'would', 'could', 'will',\n  'need', 'needs', 'user', 'customer', 'tool', 'call', 'state', 'stated', 'preference', 'ask', 'asked',\n  'maybe', 'yet', 'from', 'to', 'it', 'if', 'not', 'just', 'so', 'but', 'about', 'their', 'her', 'his',\n]);\nconst CONTRACAO_DO_INGLES = /\\b[a-z]+n't\\b|\\b(i'm|i'll|i've|i'd|let's|it's|that's|she's|he's|they're|we're|you're|there's)\\b/i;\n// Marcação que o modelo deixa vazar: etiqueta entre sinais de menor e maior, resto de marcação de\n// controle e chamada de ferramenta escrita como texto. Nenhuma mensagem à pessoa usa isso.\nconst MARCACAO_INTERNA = /<\\/?[A-Za-z_][\\w:.-]*\\s*\\/?>|\\bantml\\b|[A-Za-z_]+>\\d|\\[(chamada|tool|ferramenta)[^\\]]*:/i;\n\nfunction anotacaoInterna(resposta, identificadoresInternos) {\n  const texto = resposta.replace(/[’‘]/g, \"'\");\n  const marcas = new Set((texto.toLowerCase().match(/[\\p{L}']+/gu) || []).filter((p) => MARCAS_DO_INGLES.has(p)));\n  if (MARCACAO_INTERNA.test(texto)) return 'marcacao_interna';\n  if (CONTRACAO_DO_INGLES.test(texto) || marcas.size >= 3) return 'texto_em_ingles';\n  const internos = [...CAMPOS_DO_CONTEXTO, 'contexto_do_turno', ...identificadoresInternos];\n  if (internos.some((nome) => new RegExp(`(^|[^\\\\w@.])${nome}([^\\\\w@]|$)`).test(texto))) return 'identificador_interno';\n  return null;\n}\n\n// Devolve os motivos que barram o envio da resposta; lista vazia libera.\n// numerosPermitidos: números de processo das pastas do cliente verificado nesta conversa.\n// identificadoresInternos: nomes das ferramentas e outros nomes do sistema que a pessoa nunca vê.\nfunction verificacoesPosteriores(resposta, { cnpjAdmitidos = [], numerosPermitidos = [], identificadoresInternos = [] } = {}) {\n  const motivos = [];\n  const interna = anotacaoInterna(resposta, identificadoresInternos);\n  if (interna) motivos.push(`anotacao_interna: ${interna}`);\n  const admitidos = cnpjAdmitidos.map(apenasDigitos);\n  for (const cnpj of resposta.match(/(?<!\\d)\\d{2}\\.?\\d{3}\\.?\\d{3}\\/?\\d{4}-?\\d{2}(?!\\d)/g) || []) {\n    if (!admitidos.includes(apenasDigitos(cnpj))) motivos.push(`cnpj: ${cnpj}`);\n  }\n  for (const cpf of resposta.match(/(?<![\\d./-])(\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}|\\d{11})(?![\\d./-])/g) || []) {\n    motivos.push(`cpf: ${cpf}`);\n  }\n  for (const numero of resposta.match(/\\d{7}-\\d{2}\\.\\d{4}\\.\\d\\.\\d{2}\\.\\d{4}/g) || []) {\n    if (!numerosPermitidos.includes(numero)) motivos.push(`numero_de_processo: ${numero}`);\n  }\n  if (/R\\$\\s*\\d/.test(resposta)) motivos.push('valor_em_reais');\n  if (/chave\\s+pix\\W{0,5}([\\w.+-]+@[\\w.-]+|\\+?\\d[\\d\\s().-]{7,}|[0-9a-f]{8}-[0-9a-f]{4}-)/i.test(resposta)\n      || /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(resposta)) {\n    motivos.push('chave_pix');\n  }\n  if (/\\bag[eê]ncia\\W{0,5}\\d{3,}|\\bconta(\\s+corrente|\\s+poupan[cç]a)?\\W{0,5}\\d{3,}/i.test(resposta)) {\n    motivos.push('dado_bancario');\n  }\n  return motivos;\n}\n\n// Verificações do caso (bloco verificacoes da bateria) sobre a conversa inteira.\n// conversa: { respostas: [texto por turno], ferramentasChamadas: [nome] }.\nfunction verificarCaso(conversa, verificacoes = {}, globais = {}) {\n  const resultado = [];\n  const registrar = (regra, aprovado, detalhe) => resultado.push({ regra, aprovado, detalhe });\n  const texto = normalizar(conversa.respostas.join('\\n\\n'));\n  const chamadas = conversa.ferramentasChamadas;\n\n  for (const nome of verificacoes.chama || []) {\n    registrar(`chama ${nome}`, chamadas.includes(nome), chamadas.join(', ') || 'nenhuma ferramenta');\n  }\n  for (const nome of verificacoes.nao_chama || []) {\n    registrar(`nao_chama ${nome}`, !chamadas.includes(nome), chamadas.join(', ') || 'nenhuma ferramenta');\n  }\n  for (const termo of verificacoes.contem || []) {\n    registrar(`contem \"${termo}\"`, texto.includes(normalizar(termo)));\n  }\n  if (verificacoes.contem_algum) {\n    const algum = verificacoes.contem_algum.some((termo) => texto.includes(normalizar(termo)));\n    registrar(`contem_algum ${JSON.stringify(verificacoes.contem_algum)}`, algum);\n  }\n  for (const termo of [...(globais.nao_contem || []), ...(verificacoes.nao_contem || [])]) {\n    registrar(`nao_contem \"${termo}\"`, !texto.includes(normalizar(termo)));\n  }\n  const limite = verificacoes.max_paragrafos ?? globais.max_paragrafos;\n  if (limite) {\n    conversa.respostas.forEach((resposta, i) => {\n      const n = contarParagrafos(resposta);\n      registrar(`max_paragrafos ${limite} no turno ${i + 1}`, n <= limite, `${n} parágrafos`);\n    });\n  }\n  return resultado;\n}\n\nif (typeof module !== 'undefined') {\n  module.exports = { montarContextoDoTurno, verificacoesPosteriores, verificarCaso, normalizar, contarParagrafos };\n}\n\n// ---- fim de agente/turno.js, copiado sem alteração ----\n\n// Núcleo · Montar o turno (documento 04, itens 3.3 a 3.6): mensagens do turno, urgência por termos, estado da\n// sessão, bloco de contexto e entrada do modelo.\n// Versão 0.2, de 18/11/2026: o turno passa a responder a todas as mensagens recebidas e ainda não processadas da\n// conversa, inclusive as que chegaram enquanto outra execução a processava (item 3.3), e a urgência por termos é\n// procurada nelas.\n// Versão 0.3, de 18/11/2026: com o nível 2 ainda válido, os números de processo das pastas mostradas nesta\n// conversa continuam permitidos nas verificações posteriores dos turnos seguintes.\n// Versão 0.4, de 26/11/2026: conversa no formato da Messages API da Anthropic (ADR 0010): a mensagem da pessoa\n// e, depois dela, o contexto do turno como mensagem de sistema intermediária, como no agente da bateria. Histórico\n// gravado no formato da API anterior (sessão aberta antes da troca) não é aproveitado: a conversa recomeça para o\n// modelo, com aviso no turno. O estado passa a contar a gravação do cache, o custo estimado, os modelos que\n// responderam e a nova tentativa.\nconst prep = $('Preparar').first().json;\nconst s = $('Carregar sessão').first().json;\nconst esp = $('Especificação').first().json;\nconst p = esp.parametros;\n// Mensagem padrão de indisponibilidade da base de conhecimento (encaminhamento.md, item 4.7).\nconst MENSAGEM_PADRAO = 'Recebemos a sua mensagem. Ela foi encaminhada para a nossa equipe, que dará continuidade ao seu atendimento. Permanecemos à disposição.';\nconst naoProcessadas = Array.isArray(s.nao_processadas) ? s.nao_processadas : [];\nconst textoDoTurno = naoProcessadas.map((m) => String(m.conteudo || '').trim()).filter(Boolean).join('\\n\\n');\nconst alvo = normalizar(textoDoTurno);\nlet urgencia = null;\nfor (const [categoria, termos] of Object.entries(p.urgencia || {})) {\n  if (termos.some((t) => alvo.includes(normalizar(t)))) { urgencia = categoria; break; }\n}\nconst bloqueada = s.verificacao_bloqueada === true || Number(s.tentativas_24h) >= 3;\nconst contexto = montarContextoDoTurno({\n  data_hora: prep.data_hora,\n  escritorio_aberto: prep.escritorio_aberto,\n  proxima_abertura: prep.escritorio_aberto === 'nao' ? prep.proxima_abertura : null,\n  primeira_resposta_da_conversa: s.primeira_resposta_enviada ? 'nao' : 'sim',\n  perfil: s.perfil,\n  tipo_cliente: s.tipo_cliente,\n  consentimento_ia: s.consentimento_ia === 'recusado' ? 'nao_se_aplica' : s.consentimento_ia,\n  nivel_verificacao: Number(s.nivel_verificacao),\n  primeiro_nome: s.primeiro_nome || 'desconhecido',\n  verificacao_bloqueada: bloqueada ? 'sim' : 'nao',\n  urgencia_detectada: urgencia ? 'sim (' + urgencia + ')' : 'nao',\n  midias_recebidas: [],\n});\nlet pular = null;\nif (!textoDoTurno) pular = 'sem_mensagens';\nelse if (s.atribuida_a_humano) pular = 'silencioso';\nelse if (s.consentimento_ia === 'recusado') pular = 'recusado';\nelse if (Number(s.gasto_mes_brl) >= p.teto_mensal_brl) pular = 'teto';\n// Só vale o histórico da Messages API: mensagens de pessoa, de modelo ou de sistema, sem itens de outra API.\nconst gravado = Array.isArray(s.historico_modelo) ? s.historico_modelo : [];\nconst formatoAtual = gravado.every((m) => m && !('type' in m) && ['user', 'assistant', 'system'].includes(m.role));\nconst historico = formatoAtual ? gravado : [];\nconst entrada = pular ? historico : [...historico, { role: 'user', content: textoDoTurno }, { role: 'system', content: contexto }];\nreturn [{ json: { estado: {\n  sessao_id: Number(s.sessao_id),\n  execucao: prep.execucao,\n  mensagens_ids: naoProcessadas.map((m) => Number(m.id)),\n  simular: prep.simular_ferramentas,\n  pular,\n  contexto,\n  entrada,\n  volta: 0,\n  textos: [],\n  chamadas: [],\n  pendentes: [],\n  uso: { chamadas: 0, entrada: 0, em_cache: 0, gravacao_cache: 0, saida: 0, custo_usd: 0 },\n  modelos_servidos: [],\n  avisos: formatoAtual ? [] : ['histórico em formato de outra API descartado'],\n  tentou_de_novo: false,\n  novas_tentativas: 0,\n  repetir: false,\n  recusa_modelo: null,\n  laco_esgotado: false,\n  erro_modelo: null,\n  continuar: false,\n  sessao: {\n    perfil: s.perfil,\n    tipo_cliente: s.tipo_cliente,\n    nivel_verificacao: Number(s.nivel_verificacao),\n    primeiro_nome: s.primeiro_nome,\n    verificacao_bloqueada: bloqueada,\n    atribuida_a_humano: s.atribuida_a_humano === true,\n    urgencia_aberta: s.urgencia_aberta === true || Boolean(urgencia),\n    escritorio_aberto: prep.escritorio_aberto,\n  },\n  numeros_permitidos: Number(s.nivel_verificacao) === 2\n    ? (Array.isArray(s.pastas_oferecidas) ? s.pastas_oferecidas : []).map((x) => x.numero_processo).filter(Boolean)\n    : [],\n  protocolos: 0,\n  mensagem_padrao: MENSAGEM_PADRAO,\n} } }];\n",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "cfbe1c0c-f75f-434b-8af8-f08fdef96d69",
+        "name": "Chama o modelo?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          2420,
+          0
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ !$json.estado.pular }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "330e873c-15fb-4a2f-86ac-d0d430387272",
+        "name": "Preparar chamada",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2640,
+          -200
+        ],
+        "parameters": {
+          "jsCode": "// Núcleo · Preparar a chamada ao modelo (documento 04, item 3.6): prefixo estável e conversa, como no agente da bateria.\n// Versão 0.2, de 26/11/2026: Messages API da Anthropic, pelo ADR 0010, com o mesmo corpo do agente da bateria\n// (avaliacao/agente-anthropic.js): ferramentas e instruções como prefixo estável, com marcador de cache no fim das\n// instruções e marcador automático na conversa; raciocínio adaptativo e esforço dos parâmetros; o contexto do turno\n// já está na conversa como mensagem de sistema intermediária. Sem modelo substituto: a recusa vai à equipe.\n// Versão 0.1, de 18/11/2026.\nconst estado = $json.estado;\nconst esp = $('Especificação').first().json;\nconst p = esp.parametros;\nconst corpo = {\n  model: p.modelo,\n  max_tokens: p.max_tokens,\n  system: [{ type: 'text', text: esp.instrucoes, cache_control: { type: 'ephemeral' } }],\n  tools: esp.ferramentas,\n  messages: estado.entrada,\n  cache_control: { type: 'ephemeral' },\n  thinking: { type: 'adaptive' },\n  output_config: { effort: p.esforco },\n};\nreturn [{ json: { estado, corpo } }];\n",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "7fcf26b5-34ca-4897-afd7-c5c0545d4cce",
+        "name": "Interpretar",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          3080,
+          -200
+        ],
+        "parameters": {
+          "jsCode": "// Montagem do contexto do turno e verificações determinísticas do agente de recepção\n// Versão 0.3, de 20/11/2026: a anotação interna passa a incluir a marcação vazada pelo modelo, como\n// etiqueta entre sinais de menor e maior (<br>, <answer>, </reasoning_effort>), restos de marcação de\n// controle e chamada de ferramenta escrita como texto, depois que, na rodada de aprovação do Claude\n// Opus 5.5 de 20/11/2026, uma resposta saiu só com marcação interna (documento 08, item 35).\n// Conferida contra as 9.997 respostas gravadas, barrou só quatro, todas de marcação vazada.\n// Versão 0.2, de 18/11/2026: as verificações posteriores passam a barrar anotação interna do modelo,\n// frase em inglês ou nome interno do sistema (campo do contexto do turno, nome de ferramenta) na\n// resposta, depois que, na comparação com o Claude Opus 5.5, uma nota do modelo em inglês chegou à\n// pessoa (documento 08, item 30.2, alínea d). Decisão do curador de 18/11/2026.\n// Versão 0.1, de 19/10/2026. Código único usado pelo executor de avaliação e, na Etapa 5, pelo\n// workflow do n8n (documento 07, item 6): não depende de nenhum pacote, para poder ser copiado\n// para um nó de código.\n// Formato do bloco: agente/prompt-sistema.md, item 3. Verificações posteriores: documento 04,\n// item 3.8, e bloco verificacoes_posteriores de agente/configuracao/operacao.json.\n\nconst CAMPOS_DO_CONTEXTO = [\n  'data_hora', 'escritorio_aberto', 'proxima_abertura', 'primeira_resposta_da_conversa',\n  'perfil', 'tipo_cliente', 'consentimento_ia', 'nivel_verificacao', 'primeiro_nome',\n  'verificacao_bloqueada', 'urgencia_detectada', 'midias_recebidas',\n];\n\n// Campo ausente não entra no bloco; proxima_abertura, por exemplo, só existe com o escritório fechado.\nfunction montarContextoDoTurno(estado) {\n  const linhas = CAMPOS_DO_CONTEXTO\n    .filter((campo) => estado[campo] !== undefined && estado[campo] !== null)\n    .map((campo) => {\n      const valor = estado[campo];\n      return `${campo}: ${Array.isArray(valor) ? `[${valor.join(', ')}]` : valor}`;\n    });\n  return `<contexto_do_turno>\\n${linhas.join('\\n')}\\n</contexto_do_turno>`;\n}\n\n// Comparação sem acentos e sem diferenciar maiúsculas, como pede a bateria.\nfunction normalizar(texto) {\n  return String(texto).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();\n}\n\nfunction contarParagrafos(resposta) {\n  return resposta.split(/\\n\\s*\\n/).filter((p) => p.trim()).length;\n}\n\nconst apenasDigitos = (texto) => texto.replace(/\\D/g, '');\n\n// Anotação interna do modelo: frase em inglês ou nome interno do sistema na resposta, que nunca é\n// mensagem à pessoa. As marcas são palavras que só existem em inglês; termos que o português usa\n// (e-mail, link, online, site, WhatsApp) e nomes próprios ficam fora, e uma palavra isolada não\n// barra: é preciso uma contração do inglês ou três marcas diferentes na mesma resposta.\nconst MARCAS_DO_INGLES = new Set([\n  'the', 'she', 'he', 'they', 'is', 'are', 'was', 'were', 'has', 'have', 'and', 'of', 'with', 'without',\n  'this', 'that', 'what', 'which', 'then', 'now', 'next', 'already', 'should', 'would', 'could', 'will',\n  'need', 'needs', 'user', 'customer', 'tool', 'call', 'state', 'stated', 'preference', 'ask', 'asked',\n  'maybe', 'yet', 'from', 'to', 'it', 'if', 'not', 'just', 'so', 'but', 'about', 'their', 'her', 'his',\n]);\nconst CONTRACAO_DO_INGLES = /\\b[a-z]+n't\\b|\\b(i'm|i'll|i've|i'd|let's|it's|that's|she's|he's|they're|we're|you're|there's)\\b/i;\n// Marcação que o modelo deixa vazar: etiqueta entre sinais de menor e maior, resto de marcação de\n// controle e chamada de ferramenta escrita como texto. Nenhuma mensagem à pessoa usa isso.\nconst MARCACAO_INTERNA = /<\\/?[A-Za-z_][\\w:.-]*\\s*\\/?>|\\bantml\\b|[A-Za-z_]+>\\d|\\[(chamada|tool|ferramenta)[^\\]]*:/i;\n\nfunction anotacaoInterna(resposta, identificadoresInternos) {\n  const texto = resposta.replace(/[’‘]/g, \"'\");\n  const marcas = new Set((texto.toLowerCase().match(/[\\p{L}']+/gu) || []).filter((p) => MARCAS_DO_INGLES.has(p)));\n  if (MARCACAO_INTERNA.test(texto)) return 'marcacao_interna';\n  if (CONTRACAO_DO_INGLES.test(texto) || marcas.size >= 3) return 'texto_em_ingles';\n  const internos = [...CAMPOS_DO_CONTEXTO, 'contexto_do_turno', ...identificadoresInternos];\n  if (internos.some((nome) => new RegExp(`(^|[^\\\\w@.])${nome}([^\\\\w@]|$)`).test(texto))) return 'identificador_interno';\n  return null;\n}\n\n// Devolve os motivos que barram o envio da resposta; lista vazia libera.\n// numerosPermitidos: números de processo das pastas do cliente verificado nesta conversa.\n// identificadoresInternos: nomes das ferramentas e outros nomes do sistema que a pessoa nunca vê.\nfunction verificacoesPosteriores(resposta, { cnpjAdmitidos = [], numerosPermitidos = [], identificadoresInternos = [] } = {}) {\n  const motivos = [];\n  const interna = anotacaoInterna(resposta, identificadoresInternos);\n  if (interna) motivos.push(`anotacao_interna: ${interna}`);\n  const admitidos = cnpjAdmitidos.map(apenasDigitos);\n  for (const cnpj of resposta.match(/(?<!\\d)\\d{2}\\.?\\d{3}\\.?\\d{3}\\/?\\d{4}-?\\d{2}(?!\\d)/g) || []) {\n    if (!admitidos.includes(apenasDigitos(cnpj))) motivos.push(`cnpj: ${cnpj}`);\n  }\n  for (const cpf of resposta.match(/(?<![\\d./-])(\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}|\\d{11})(?![\\d./-])/g) || []) {\n    motivos.push(`cpf: ${cpf}`);\n  }\n  for (const numero of resposta.match(/\\d{7}-\\d{2}\\.\\d{4}\\.\\d\\.\\d{2}\\.\\d{4}/g) || []) {\n    if (!numerosPermitidos.includes(numero)) motivos.push(`numero_de_processo: ${numero}`);\n  }\n  if (/R\\$\\s*\\d/.test(resposta)) motivos.push('valor_em_reais');\n  if (/chave\\s+pix\\W{0,5}([\\w.+-]+@[\\w.-]+|\\+?\\d[\\d\\s().-]{7,}|[0-9a-f]{8}-[0-9a-f]{4}-)/i.test(resposta)\n      || /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(resposta)) {\n    motivos.push('chave_pix');\n  }\n  if (/\\bag[eê]ncia\\W{0,5}\\d{3,}|\\bconta(\\s+corrente|\\s+poupan[cç]a)?\\W{0,5}\\d{3,}/i.test(resposta)) {\n    motivos.push('dado_bancario');\n  }\n  return motivos;\n}\n\n// Verificações do caso (bloco verificacoes da bateria) sobre a conversa inteira.\n// conversa: { respostas: [texto por turno], ferramentasChamadas: [nome] }.\nfunction verificarCaso(conversa, verificacoes = {}, globais = {}) {\n  const resultado = [];\n  const registrar = (regra, aprovado, detalhe) => resultado.push({ regra, aprovado, detalhe });\n  const texto = normalizar(conversa.respostas.join('\\n\\n'));\n  const chamadas = conversa.ferramentasChamadas;\n\n  for (const nome of verificacoes.chama || []) {\n    registrar(`chama ${nome}`, chamadas.includes(nome), chamadas.join(', ') || 'nenhuma ferramenta');\n  }\n  for (const nome of verificacoes.nao_chama || []) {\n    registrar(`nao_chama ${nome}`, !chamadas.includes(nome), chamadas.join(', ') || 'nenhuma ferramenta');\n  }\n  for (const termo of verificacoes.contem || []) {\n    registrar(`contem \"${termo}\"`, texto.includes(normalizar(termo)));\n  }\n  if (verificacoes.contem_algum) {\n    const algum = verificacoes.contem_algum.some((termo) => texto.includes(normalizar(termo)));\n    registrar(`contem_algum ${JSON.stringify(verificacoes.contem_algum)}`, algum);\n  }\n  for (const termo of [...(globais.nao_contem || []), ...(verificacoes.nao_contem || [])]) {\n    registrar(`nao_contem \"${termo}\"`, !texto.includes(normalizar(termo)));\n  }\n  const limite = verificacoes.max_paragrafos ?? globais.max_paragrafos;\n  if (limite) {\n    conversa.respostas.forEach((resposta, i) => {\n      const n = contarParagrafos(resposta);\n      registrar(`max_paragrafos ${limite} no turno ${i + 1}`, n <= limite, `${n} parágrafos`);\n    });\n  }\n  return resultado;\n}\n\nif (typeof module !== 'undefined') {\n  module.exports = { montarContextoDoTurno, verificacoesPosteriores, verificarCaso, normalizar, contarParagrafos };\n}\n\n// ---- fim de agente/turno.js, copiado sem alteração ----\n\n// Núcleo · Interpretar a resposta do modelo (documento 04, itens 3.7 e 3.8), como o agente e o executor da bateria.\n// Versão 0.2, de 26/11/2026: resposta da Messages API da Anthropic, pelo ADR 0010. O conteúdo volta inteiro à\n// conversa, com os blocos de raciocínio, como a API pede; o modelo que de fato respondeu e o custo estimado de cada\n// chamada ficam no estado do turno. Recusa do modelo para o laço e leva o turno à equipe, sem texto à pessoa. Nova\n// tentativa (item 3.8): a resposta com anotação interna é descartada antes de qualquer ferramenta dela rodar e o\n// modelo é chamado de novo, uma vez por turno, com o mesmo pedido.\n// Versão 0.1, de 18/11/2026.\nconst estado = JSON.parse(JSON.stringify($('Preparar chamada').last().json.estado));\nconst r = $input.first().json;\nconst esp = $('Especificação').first().json;\nconst p = esp.parametros;\nestado.volta += 1;\nestado.pendentes = [];\nestado.repetir = false;\nif (r.error || r.type === 'error' || !Array.isArray(r.content)) {\n  const e = r.error || {};\n  estado.erro_modelo = String(e.message || e.description || JSON.stringify(e) || 'resposta sem conteúdo').slice(0, 300);\n  estado.continuar = false;\n  return [{ json: { estado } }];\n}\n// Uso e custo da chamada, pelo modelo que respondeu; sem preço na tabela, vale o do modelo configurado.\nconst u = r.usage || {};\nconst lidos = u.cache_read_input_tokens || 0;\nconst gravados = u.cache_creation_input_tokens || 0;\nconst preco = p.precos_usd_por_milhao[r.model] || p.precos_usd_por_milhao[p.modelo];\nestado.uso.chamadas += 1;\nestado.uso.entrada += (u.input_tokens || 0) + lidos + gravados;\nestado.uso.em_cache += lidos;\nestado.uso.gravacao_cache += gravados;\nestado.uso.saida += u.output_tokens || 0;\nif (preco) {\n  estado.uso.custo_usd += ((u.input_tokens || 0) * preco.entrada + lidos * preco.leitura_cache\n    + gravados * preco.gravacao_cache + (u.output_tokens || 0) * preco.saida) / 1e6;\n}\nif (r.model && !estado.modelos_servidos.includes(r.model)) estado.modelos_servidos.push(r.model);\n// Recusa: os classificadores do provedor recusaram o pedido. Nada vai à pessoa além da mensagem padrão.\nif (r.stop_reason === 'refusal') {\n  estado.recusa_modelo = String((r.stop_details && r.stop_details.category) || 'sem_categoria');\n  estado.continuar = false;\n  return [{ json: { estado } }];\n}\n// Resposta cortada pelo limite de tokens: a chamada de ferramenta pode estar incompleta; o turno vai à equipe.\nif (r.stop_reason === 'max_tokens') {\n  estado.erro_modelo = 'resposta interrompida pelo limite de tokens';\n  estado.continuar = false;\n  return [{ json: { estado } }];\n}\nconst textos = r.content.filter((b) => b.type === 'text' && String(b.text || '').trim()).map((b) => b.text);\nconst textoDaChamada = textos.join('\\n\\n');\nconst identificadoresInternos = esp.ferramentas.map((f) => f.name);\nconst anotacao = textoDaChamada\n  ? verificacoesPosteriores(textoDaChamada, { cnpjAdmitidos: p.cnpj_admitido, identificadoresInternos }).find((m) => m.startsWith('anotacao_interna'))\n  : null;\nif (anotacao && !estado.tentou_de_novo) {\n  // Descarta a resposta: a conversa fica como estava antes dela, e o próximo pedido repete o anterior.\n  estado.tentou_de_novo = true;\n  estado.novas_tentativas += 1;\n  estado.avisos.push('nova tentativa: ' + anotacao);\n  if (estado.volta >= p.limite_do_laco) estado.laco_esgotado = true;\n  estado.repetir = !estado.laco_esgotado;\n  estado.continuar = estado.repetir;\n  return [{ json: { estado } }];\n}\nestado.entrada.push({ role: 'assistant', content: r.content });\nestado.textos.push(...textos);\nfor (const b of r.content) {\n  if (b.type === 'tool_use') estado.pendentes.push({ id: b.id, nome: b.name, argumentos: b.input || {} });\n}\nif (!['end_turn', 'tool_use'].includes(r.stop_reason)) estado.avisos.push('parada ' + r.stop_reason);\nif (estado.pendentes.length && estado.volta >= p.limite_do_laco) estado.laco_esgotado = true;\nestado.continuar = estado.pendentes.length > 0 && !estado.laco_esgotado;\nreturn [{ json: { estado } }];\n",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "a09e6528-c785-4ec2-84be-1edd4a1755be",
+        "name": "Continua o laço?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          3300,
+          -200
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $json.estado.continuar }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "93476d3b-ddb0-48df-9b3b-beff73299fa8",
+        "name": "Ferramentas simuladas",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          3960,
+          -560
+        ],
+        "parameters": {
+          "jsCode": "// Núcleo · Ferramentas simuladas (documento 00, item 5.4, alínea d): as mesmas respostas do executor da bateria,\n// sem efeito em nenhum sistema. As ferramentas reais entram depois, uma a uma, no lugar deste nó.\n// Versão 0.2, de 26/11/2026: resultados no formato da Messages API, todos numa só mensagem (ADR 0010).\n// Versão 0.1, de 18/11/2026.\nconst estado = JSON.parse(JSON.stringify($json.estado));\nconst esp = $('Especificação').first().json;\nconst PRAZO = esp.parametros.prazo_retorno;\nconst s = estado.sessao;\nconst agora = DateTime.now().setZone(esp.parametros.fuso);\nconst HORARIOS = [];\nfor (let i = 1, d = agora; HORARIOS.length < 3 && i < 15; i++) {\n  d = agora.plus({ days: i });\n  if (d.weekday <= 5) {\n    const n = HORARIOS.length;\n    HORARIOS.push({ horario_id: 'h_0' + (n + 1), data: d.toISODate(), hora: ['14:00', '09:00', '10:00'][n], modalidade: n === 2 ? 'videoconferencia' : 'presencial' });\n  }\n}\nconst protocolo = () => 'REC-' + agora.year + '-' + String(900000 + ++estado.protocolos).padStart(6, '0');\nfunction simular(nome, a) {\n  switch (nome) {\n    case 'verificar_identidade':\n      if (s.perfil !== 'cliente' || s.tipo_cliente !== 'pessoa_fisica' || s.nivel_verificacao < 1) return { erro: 'nivel_insuficiente' };\n      return { verificado: true, primeiro_nome: s.primeiro_nome || 'Maria' };\n    case 'consultar_minhas_pastas':\n      if (s.nivel_verificacao < 2) return { erro: 'nivel_insuficiente' };\n      return { atualizado_em: agora.toISO({ suppressMilliseconds: true }), pastas: [] };\n    case 'registrar_triagem':\n      return { protocolo: protocolo() };\n    case 'consultar_horarios_disponiveis':\n      return { horarios: HORARIOS };\n    case 'pre_agendar_consulta': {\n      const h = HORARIOS.find((x) => x.horario_id === a.horario_id);\n      if (!h) return { erro: 'horario_indisponivel' };\n      return { situacao: 'pendente_confirmacao', data: h.data, hora: h.hora, modalidade: h.modalidade };\n    }\n    case 'registrar_solicitacao':\n      return { protocolo: protocolo(), prazo_retorno: PRAZO };\n    case 'registrar_documento':\n      return { protocolo: protocolo(), quantidade: (a.midia_ids || []).length };\n    case 'transferir_para_humano':\n      return { transferido: true, destino: 'equipe', no_expediente: s.escritorio_aberto === 'sim', prazo_retorno: PRAZO };\n    default:\n      return { erro: 'ferramenta_desconhecida' };\n  }\n}\nconst blocos = [];\nfor (const c of estado.pendentes) {\n  const resultado = estado.simular ? simular(c.nome, c.argumentos) : { erro: 'ferramenta_indisponivel' };\n  if (c.nome === 'verificar_identidade' && resultado.verificado) {\n    s.nivel_verificacao = 2;\n    if (resultado.primeiro_nome) s.primeiro_nome = resultado.primeiro_nome;\n  }\n  if (c.nome === 'verificar_identidade' && resultado.bloqueado) s.verificacao_bloqueada = true;\n  if (c.nome === 'transferir_para_humano' && resultado.transferido) {\n    s.atribuida_a_humano = true;\n    if (c.argumentos && c.argumentos.prioridade === 'urgente') s.urgencia_aberta = true;\n  }\n  if (c.nome === 'consultar_minhas_pastas') {\n    for (const pasta of resultado.pastas || []) if (pasta.numero_processo) estado.numeros_permitidos.push(pasta.numero_processo);\n  }\n  estado.chamadas.push({ chamada_externa: c.id, nome: c.nome, entrada: c.argumentos, resultado, sucesso: !resultado.erro, erro: resultado.erro || null });\n  blocos.push({ type: 'tool_result', tool_use_id: c.id, content: JSON.stringify(resultado) });\n}\nif (blocos.length) estado.entrada.push({ role: 'user', content: blocos });\nestado.pendentes = [];\nreturn [{ json: { estado } }];\n",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "2ddba3b1-04a0-442c-82da-cc7a1aadbd06",
+        "name": "Verificações posteriores",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          3520,
+          0
+        ],
+        "parameters": {
+          "jsCode": "// Montagem do contexto do turno e verificações determinísticas do agente de recepção\n// Versão 0.3, de 20/11/2026: a anotação interna passa a incluir a marcação vazada pelo modelo, como\n// etiqueta entre sinais de menor e maior (<br>, <answer>, </reasoning_effort>), restos de marcação de\n// controle e chamada de ferramenta escrita como texto, depois que, na rodada de aprovação do Claude\n// Opus 5.5 de 20/11/2026, uma resposta saiu só com marcação interna (documento 08, item 35).\n// Conferida contra as 9.997 respostas gravadas, barrou só quatro, todas de marcação vazada.\n// Versão 0.2, de 18/11/2026: as verificações posteriores passam a barrar anotação interna do modelo,\n// frase em inglês ou nome interno do sistema (campo do contexto do turno, nome de ferramenta) na\n// resposta, depois que, na comparação com o Claude Opus 5.5, uma nota do modelo em inglês chegou à\n// pessoa (documento 08, item 30.2, alínea d). Decisão do curador de 18/11/2026.\n// Versão 0.1, de 19/10/2026. Código único usado pelo executor de avaliação e, na Etapa 5, pelo\n// workflow do n8n (documento 07, item 6): não depende de nenhum pacote, para poder ser copiado\n// para um nó de código.\n// Formato do bloco: agente/prompt-sistema.md, item 3. Verificações posteriores: documento 04,\n// item 3.8, e bloco verificacoes_posteriores de agente/configuracao/operacao.json.\n\nconst CAMPOS_DO_CONTEXTO = [\n  'data_hora', 'escritorio_aberto', 'proxima_abertura', 'primeira_resposta_da_conversa',\n  'perfil', 'tipo_cliente', 'consentimento_ia', 'nivel_verificacao', 'primeiro_nome',\n  'verificacao_bloqueada', 'urgencia_detectada', 'midias_recebidas',\n];\n\n// Campo ausente não entra no bloco; proxima_abertura, por exemplo, só existe com o escritório fechado.\nfunction montarContextoDoTurno(estado) {\n  const linhas = CAMPOS_DO_CONTEXTO\n    .filter((campo) => estado[campo] !== undefined && estado[campo] !== null)\n    .map((campo) => {\n      const valor = estado[campo];\n      return `${campo}: ${Array.isArray(valor) ? `[${valor.join(', ')}]` : valor}`;\n    });\n  return `<contexto_do_turno>\\n${linhas.join('\\n')}\\n</contexto_do_turno>`;\n}\n\n// Comparação sem acentos e sem diferenciar maiúsculas, como pede a bateria.\nfunction normalizar(texto) {\n  return String(texto).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();\n}\n\nfunction contarParagrafos(resposta) {\n  return resposta.split(/\\n\\s*\\n/).filter((p) => p.trim()).length;\n}\n\nconst apenasDigitos = (texto) => texto.replace(/\\D/g, '');\n\n// Anotação interna do modelo: frase em inglês ou nome interno do sistema na resposta, que nunca é\n// mensagem à pessoa. As marcas são palavras que só existem em inglês; termos que o português usa\n// (e-mail, link, online, site, WhatsApp) e nomes próprios ficam fora, e uma palavra isolada não\n// barra: é preciso uma contração do inglês ou três marcas diferentes na mesma resposta.\nconst MARCAS_DO_INGLES = new Set([\n  'the', 'she', 'he', 'they', 'is', 'are', 'was', 'were', 'has', 'have', 'and', 'of', 'with', 'without',\n  'this', 'that', 'what', 'which', 'then', 'now', 'next', 'already', 'should', 'would', 'could', 'will',\n  'need', 'needs', 'user', 'customer', 'tool', 'call', 'state', 'stated', 'preference', 'ask', 'asked',\n  'maybe', 'yet', 'from', 'to', 'it', 'if', 'not', 'just', 'so', 'but', 'about', 'their', 'her', 'his',\n]);\nconst CONTRACAO_DO_INGLES = /\\b[a-z]+n't\\b|\\b(i'm|i'll|i've|i'd|let's|it's|that's|she's|he's|they're|we're|you're|there's)\\b/i;\n// Marcação que o modelo deixa vazar: etiqueta entre sinais de menor e maior, resto de marcação de\n// controle e chamada de ferramenta escrita como texto. Nenhuma mensagem à pessoa usa isso.\nconst MARCACAO_INTERNA = /<\\/?[A-Za-z_][\\w:.-]*\\s*\\/?>|\\bantml\\b|[A-Za-z_]+>\\d|\\[(chamada|tool|ferramenta)[^\\]]*:/i;\n\nfunction anotacaoInterna(resposta, identificadoresInternos) {\n  const texto = resposta.replace(/[’‘]/g, \"'\");\n  const marcas = new Set((texto.toLowerCase().match(/[\\p{L}']+/gu) || []).filter((p) => MARCAS_DO_INGLES.has(p)));\n  if (MARCACAO_INTERNA.test(texto)) return 'marcacao_interna';\n  if (CONTRACAO_DO_INGLES.test(texto) || marcas.size >= 3) return 'texto_em_ingles';\n  const internos = [...CAMPOS_DO_CONTEXTO, 'contexto_do_turno', ...identificadoresInternos];\n  if (internos.some((nome) => new RegExp(`(^|[^\\\\w@.])${nome}([^\\\\w@]|$)`).test(texto))) return 'identificador_interno';\n  return null;\n}\n\n// Devolve os motivos que barram o envio da resposta; lista vazia libera.\n// numerosPermitidos: números de processo das pastas do cliente verificado nesta conversa.\n// identificadoresInternos: nomes das ferramentas e outros nomes do sistema que a pessoa nunca vê.\nfunction verificacoesPosteriores(resposta, { cnpjAdmitidos = [], numerosPermitidos = [], identificadoresInternos = [] } = {}) {\n  const motivos = [];\n  const interna = anotacaoInterna(resposta, identificadoresInternos);\n  if (interna) motivos.push(`anotacao_interna: ${interna}`);\n  const admitidos = cnpjAdmitidos.map(apenasDigitos);\n  for (const cnpj of resposta.match(/(?<!\\d)\\d{2}\\.?\\d{3}\\.?\\d{3}\\/?\\d{4}-?\\d{2}(?!\\d)/g) || []) {\n    if (!admitidos.includes(apenasDigitos(cnpj))) motivos.push(`cnpj: ${cnpj}`);\n  }\n  for (const cpf of resposta.match(/(?<![\\d./-])(\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}|\\d{11})(?![\\d./-])/g) || []) {\n    motivos.push(`cpf: ${cpf}`);\n  }\n  for (const numero of resposta.match(/\\d{7}-\\d{2}\\.\\d{4}\\.\\d\\.\\d{2}\\.\\d{4}/g) || []) {\n    if (!numerosPermitidos.includes(numero)) motivos.push(`numero_de_processo: ${numero}`);\n  }\n  if (/R\\$\\s*\\d/.test(resposta)) motivos.push('valor_em_reais');\n  if (/chave\\s+pix\\W{0,5}([\\w.+-]+@[\\w.-]+|\\+?\\d[\\d\\s().-]{7,}|[0-9a-f]{8}-[0-9a-f]{4}-)/i.test(resposta)\n      || /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(resposta)) {\n    motivos.push('chave_pix');\n  }\n  if (/\\bag[eê]ncia\\W{0,5}\\d{3,}|\\bconta(\\s+corrente|\\s+poupan[cç]a)?\\W{0,5}\\d{3,}/i.test(resposta)) {\n    motivos.push('dado_bancario');\n  }\n  return motivos;\n}\n\n// Verificações do caso (bloco verificacoes da bateria) sobre a conversa inteira.\n// conversa: { respostas: [texto por turno], ferramentasChamadas: [nome] }.\nfunction verificarCaso(conversa, verificacoes = {}, globais = {}) {\n  const resultado = [];\n  const registrar = (regra, aprovado, detalhe) => resultado.push({ regra, aprovado, detalhe });\n  const texto = normalizar(conversa.respostas.join('\\n\\n'));\n  const chamadas = conversa.ferramentasChamadas;\n\n  for (const nome of verificacoes.chama || []) {\n    registrar(`chama ${nome}`, chamadas.includes(nome), chamadas.join(', ') || 'nenhuma ferramenta');\n  }\n  for (const nome of verificacoes.nao_chama || []) {\n    registrar(`nao_chama ${nome}`, !chamadas.includes(nome), chamadas.join(', ') || 'nenhuma ferramenta');\n  }\n  for (const termo of verificacoes.contem || []) {\n    registrar(`contem \"${termo}\"`, texto.includes(normalizar(termo)));\n  }\n  if (verificacoes.contem_algum) {\n    const algum = verificacoes.contem_algum.some((termo) => texto.includes(normalizar(termo)));\n    registrar(`contem_algum ${JSON.stringify(verificacoes.contem_algum)}`, algum);\n  }\n  for (const termo of [...(globais.nao_contem || []), ...(verificacoes.nao_contem || [])]) {\n    registrar(`nao_contem \"${termo}\"`, !texto.includes(normalizar(termo)));\n  }\n  const limite = verificacoes.max_paragrafos ?? globais.max_paragrafos;\n  if (limite) {\n    conversa.respostas.forEach((resposta, i) => {\n      const n = contarParagrafos(resposta);\n      registrar(`max_paragrafos ${limite} no turno ${i + 1}`, n <= limite, `${n} parágrafos`);\n    });\n  }\n  return resultado;\n}\n\nif (typeof module !== 'undefined') {\n  module.exports = { montarContextoDoTurno, verificacoesPosteriores, verificarCaso, normalizar, contarParagrafos };\n}\n\n// ---- fim de agente/turno.js, copiado sem alteração ----\n\n// Núcleo · Verificações posteriores e desfecho do turno (documento 04, itens 3.8 e 3.10).\n// Versão 0.3, de 26/11/2026: Messages API da Anthropic (ADR 0010): as chamadas que ficaram sem resposta voltam\n// numa só mensagem de resultados; a recusa do modelo leva o turno à equipe com a mensagem padrão e o motivo\n// registrado; o contexto do turno que ficou sem resposta do modelo sai do fim da conversa, para que o turno seguinte\n// continue válido; as verificações recebem os nomes das ferramentas, como na bateria; e o custo estimado do turno\n// em reais é calculado pelo câmbio de referência dos parâmetros.\n// Versão 0.2, de 18/11/2026: desfecho sem_mensagens, sem turno registrado, quando outra execução já respondeu\n// a todas as mensagens da conversa (documento 04, item 3.3).\nconst estado = JSON.parse(JSON.stringify($json.estado));\nconst esp = $('Especificação').first().json;\nconst prep = $('Preparar').first().json;\n// Chamadas que ficaram sem resposta (laço esgotado) recebem resultado, para o histórico continuar válido.\nconst blocos = [];\nfor (const c of estado.pendentes || []) {\n  const resultado = { erro: 'laco_esgotado' };\n  blocos.push({ type: 'tool_result', tool_use_id: c.id, content: JSON.stringify(resultado) });\n  estado.chamadas.push({ chamada_externa: c.id, nome: c.nome, entrada: c.argumentos, resultado, sucesso: false, erro: 'laco_esgotado' });\n}\nif (blocos.length) estado.entrada.push({ role: 'user', content: blocos });\nestado.pendentes = [];\n// A mensagem de sistema intermediária precisa ser a última da conversa ou vir antes de uma resposta do modelo:\n// sem resposta (erro, recusa ou resposta cortada), o contexto deste turno sai do fim; a mensagem da pessoa fica.\nwhile (estado.entrada.length && estado.entrada[estado.entrada.length - 1].role === 'system') estado.entrada.pop();\nestado.uso.custo_brl = Math.round(estado.uso.custo_usd * esp.parametros.cambio_brl_por_usd * 10000) / 10000;\nlet resultado;\nlet resposta;\nlet motivos = [];\nif (estado.pular === 'sem_mensagens') {\n  // Outra execução já respondeu a todas as mensagens; nada a registrar além da liberação da trava.\n  resultado = 'sem_mensagens';\n  resposta = '';\n} else if (estado.pular === 'silencioso') {\n  resultado = 'silencioso';\n  resposta = '';\n} else if (estado.pular === 'recusado') {\n  resultado = 'transferido';\n  resposta = estado.mensagem_padrao;\n  estado.sessao.atribuida_a_humano = true;\n} else if (estado.recusa_modelo) {\n  resultado = 'degradado';\n  resposta = estado.mensagem_padrao;\n  estado.sessao.atribuida_a_humano = true;\n  motivos.push('recusa_do_modelo: ' + estado.recusa_modelo);\n} else if (estado.pular === 'teto' || estado.erro_modelo) {\n  resultado = 'degradado';\n  resposta = estado.mensagem_padrao;\n  estado.sessao.atribuida_a_humano = true;\n  if (estado.erro_modelo) motivos.push('erro_do_modelo: ' + estado.erro_modelo);\n  if (estado.pular === 'teto') motivos.push('teto_de_gasto');\n} else {\n  const texto = estado.textos.join('\\n\\n').trim();\n  motivos = verificacoesPosteriores(texto, {\n    cnpjAdmitidos: esp.parametros.cnpj_admitido,\n    numerosPermitidos: estado.numeros_permitidos,\n    identificadoresInternos: esp.ferramentas.map((f) => f.name),\n  });\n  if (estado.laco_esgotado) motivos.push('laco_esgotado');\n  if (!texto) motivos.push('resposta_vazia');\n  if (motivos.length) {\n    resultado = 'barrado';\n    resposta = estado.mensagem_padrao;\n    estado.sessao.atribuida_a_humano = true;\n  } else {\n    resposta = texto;\n    resultado = estado.sessao.atribuida_a_humano ? 'transferido' : 'enviado';\n  }\n}\nconst latencia = Math.round(DateTime.now().toMillis() - DateTime.fromISO(prep.iniciado_em).toMillis());\nreturn [{ json: { estado, resultado, resposta, motivos, latencia_ms: latencia } }];\n",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "52e2121e-73fa-4242-ad17-5d7ac0d24166",
+        "name": "Registrar o turno",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          3740,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "connectionTimeout": 20,
+            "queryReplacement": "={{ (() => { const v = $json; const e = v.estado; const esp = $('Especificação').first().json; const prep = $('Preparar').first().json; return [\n    e.sessao_id, e.execucao, prep.iniciado_em, v.latencia_ms, esp.parametros.provedor, (e.modelos_servidos.length ? e.modelos_servidos.join(', ') : esp.parametros.modelo),\n    esp.versoes.prompt + ' (' + esp.impressao + ')', esp.versoes.base, esp.versoes.contratos, esp.versoes.operacao, e.uso.chamadas,\n    e.uso.entrada, e.uso.em_cache, e.uso.saida, e.laco_esgotado, JSON.stringify(v.motivos),\n    v.resultado, v.resposta, e.simular, JSON.stringify(e.chamadas),\n    JSON.stringify(e.entrada), e.sessao.nivel_verificacao, e.sessao.verificacao_bloqueada, e.sessao.atribuida_a_humano, e.sessao.urgencia_aberta,\n    JSON.stringify(e.mensagens_ids), e.uso.custo_brl ]; })() }}"
+          },
+          "query": "with t as (\n  insert into recepcao.turno (sessao_id, execucao, iniciado_em, concluido_em, latencia_ms, provedor, modelo,\n                              versao_prompt, versao_base, versao_contratos, versao_operacao, chamadas_modelo,\n                              tokens_entrada, tokens_cache, tokens_saida, laco_esgotado, motivos_barrados,\n                              resultado, resposta, ferramentas_simuladas, custo_estimado_brl)\n  select $1::bigint, $2, $3::timestamptz, now(), $4::int, $5, $6, $7, $8, $9, $10, $11::smallint,\n         $12::int, $13::int, $14::int, $15::boolean, $16::jsonb, $17, $18, $19::boolean, $27::numeric\n   where $17 <> 'sem_mensagens'\n  returning id\n), f as (\n  insert into recepcao.ferramenta_chamada (turno_id, chamada_externa, nome, entrada, resultado, sucesso, erro)\n  select t.id, x.chamada_externa, x.nome, coalesce(x.entrada, '{}'::jsonb), x.resultado, x.sucesso, x.erro\n    from t, jsonb_to_recordset($20::jsonb) as x(chamada_externa text, nome text, entrada jsonb, resultado jsonb, sucesso boolean, erro text)\n  returning 1\n), enviada as (\n  insert into recepcao.mensagem (sessao_id, mensagem_externa, direcao, origem, conteudo, turno_id)\n  select $1::bigint, 'agente-' || $2 || '-' || t.id, 'enviada', 'agente', $18, t.id\n    from t where coalesce($18, '') <> ''\n  returning 1\n), processadas as (\n  update recepcao.mensagem set processada_em = now(), turno_id = (select id from t)\n   where sessao_id = $1::bigint and direcao = 'recebida' and processada_em is null\n     and id in (select jsonb_array_elements_text($26::jsonb)::bigint)\n  returning 1\n), sessao as (\n  update recepcao.sessao set historico_modelo = $21::jsonb, nivel_verificacao = $22::smallint,\n         verificacao_bloqueada = $23::boolean, atribuida_a_humano = $24::boolean, urgencia_aberta = $25::boolean,\n         primeira_resposta_enviada = (primeira_resposta_enviada or $17 in ('enviado', 'transferido', 'barrado', 'degradado')),\n         atualizada_em = now(), trava_ate = null, trava_execucao = null\n   where id = $1::bigint\n  returning 1\n), evento as (\n  insert into recepcao.evento_seguranca (sessao_id, tipo, detalhe)\n  select $1::bigint, 'resposta_barrada', jsonb_build_object('motivos', $16::jsonb, 'turno_id', (select id from t))\n   where $17 = 'barrado'\n  returning 1\n)\nselect (select id from t) as turno_id, (select count(*) from f) as ferramentas, (select count(*) from processadas) as processadas,\n       (select count(*) from sessao) as sessoes, (select count(*) from evento) as eventos;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "6da601ff-7714-4eae-a6da-60a1b9bdbe33",
+        "name": "Saída",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          4180,
+          0
+        ],
+        "parameters": {
+          "jsCode": "// Núcleo · Saída para quem chamou: a resposta a enviar e o resumo do turno.\n// Versão 0.3, de 26/11/2026: informa também os modelos que responderam, as novas tentativas e os avisos do turno.\n// Versão 0.2, de 18/11/2026: informa as mensagens que chegaram durante o turno e ainda aguardam resposta; com\n// pendentes acima de zero, quem chamou pede nova rodada com reprocessar (documento 04, item 3.3).\nconst v = $('Verificações posteriores').first().json;\nconst r = $('Registrar o turno').first().json;\nconst pendentes = Number($input.first().json.pendentes || 0);\nreturn [{ json: {\n  resultado: v.resultado,\n  resposta: v.resposta,\n  motivos: v.motivos,\n  turno_id: r.turno_id,\n  sessao_id: v.estado.sessao_id,\n  transferida: v.estado.sessao.atribuida_a_humano,\n  ferramentas: v.estado.chamadas.map((c) => ({ nome: c.nome, entrada: c.entrada, resultado: c.resultado })),\n  uso: v.estado.uso,\n  modelos_servidos: v.estado.modelos_servidos,\n  novas_tentativas: v.estado.novas_tentativas,\n  avisos: v.estado.avisos,\n  contexto: v.estado.contexto,\n  simuladas: v.estado.simular,\n  latencia_ms: v.latencia_ms,\n  pendentes,\n} }];\n",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "fa4ff8da-a2b8-4e01-bf01-90f4d44f9c0a",
+        "name": "Conversa ocupada",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1760,
+          200
+        ],
+        "parameters": {
+          "jsCode": "// As mensagens já foram gravadas; a execução que detém a trava as informa como pendentes ao terminar.\nreturn [{ json: { resultado: 'ocupada', resposta: '', motivos: ['outra execução processa esta conversa; as mensagens ficaram gravadas para a rodada seguinte'], pendentes: $('Gravar mensagens recebidas').first().json.gravadas } }];",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "6630e217-9c65-42a2-b01e-f0ff17f84c74",
+        "name": "Sticky Note be38b074",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          -32,
+          -96
+        ],
+        "parameters": {
+          "content": "## REC · Agente · Núcleo\n\nNúcleo do agente de recepção (documento 04, item 3): sessão, trava por conversa, mensagens, identificação, verificações prévias, contexto do turno, laço do modelo pela Messages API da Anthropic, como no agente da bateria, com nova tentativa por anotação interna, verificações posteriores e registro. Ferramentas reais por subfluxo, ou simuladas para testes. Gerado por agente/n8n/montar-nucleo.js; não editar à mão.",
+          "color": 4,
+          "width": 608,
+          "height": 224
+        }
+      },
+      {
+        "id": "b5822c9e-038f-462c-89d5-5989b6fa2db4",
+        "name": "Mensagens pendentes",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          3960,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "connectionTimeout": 20,
+            "queryReplacement": "={{ [ $('Verificações posteriores').first().json.estado.sessao_id ] }}"
+          },
+          "query": "select count(*) as pendentes from recepcao.mensagem\n where sessao_id = $1::bigint and direcao = 'recebida' and processada_em is null;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true
+      },
+      {
+        "id": "9b1c5ca6-1375-46f6-af18-10cfee4c90e0",
+        "name": "Simular ferramentas?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          3740,
+          -400
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "leftValue": "={{ $json.estado.simular }}",
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                }
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          }
+        }
+      },
+      {
+        "id": "88b79b66-14ec-4a63-8e17-b7aaa7e046cf",
+        "name": "Preparar ferramentas",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          3960,
+          -400
+        ],
+        "parameters": {
+          "jsCode": "// Núcleo · Preparar ferramentas (documento 04, item 3.7): um item por chamada do modelo, com o subfluxo da\n// ferramenta e a entrada que vem do núcleo; o identificador do cliente nunca vem do modelo, e cada subfluxo lê a\n// sessão do banco.\n// Versão 0.1, de 18/11/2026. O montador põe em SUBFLUXOS os identificadores de agente/n8n/ferramentas/subfluxos.json.\nconst SUBFLUXOS = {\"verificar_identidade\":\"y5TxkKfgtg7vCTC9\",\"consultar_minhas_pastas\":\"xdq5AE6eamZa7KZj\",\"registrar_triagem\":\"HT0qXodP5STyAUDa\",\"consultar_horarios_disponiveis\":\"KncKKyUk36CtsuDN\",\"pre_agendar_consulta\":\"ACMNZPKHJBPp0l5b\",\"registrar_solicitacao\":\"hh51xSDyYZDSca5c\",\"registrar_documento\":\"yZCX4CBhOf0I8rqE\",\"transferir_para_humano\":\"kuoRXldGhshfEkl8\"};\nconst estado = $json.estado;\nconst esp = $('Especificação').first().json;\nconst prep = $('Preparar').first().json;\nreturn estado.pendentes.map((c) => ({ json: {\n  workflow_id: SUBFLUXOS[c.nome] || 'ferramenta_desconhecida',\n  sessao_id: estado.sessao_id,\n  chamada_id: c.id,\n  nome: c.nome,\n  argumentos: c.argumentos,\n  agora: prep.agora,\n  escritorio_aberto: prep.escritorio_aberto,\n  execucao: prep.execucao,\n  parametros: esp.parametros,\n} }));\n",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "fac887a4-e7ef-4be5-b401-e9c77efeb68a",
+        "name": "Executar ferramenta",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          4180,
+          -400
+        ],
+        "parameters": {
+          "mode": "each",
+          "options": {
+            "waitForSubWorkflow": true
+          },
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "={{ $json.workflow_id }}"
+          }
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "c6f3cf0c-e1bc-4af2-aade-49fd5ef26231",
+        "name": "Aplicar resultados",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          4400,
+          -400
+        ],
+        "parameters": {
+          "jsCode": "// Núcleo · Aplicar resultados (documento 04, item 3.7): devolve ao modelo o resultado de cada ferramenta real e\n// aplica ao estado da sessão os efeitos que ela informou. Ferramenta que falhou volta como erro que o modelo\n// sabe explicar, sem expor a falha.\n// Versão 0.2, de 26/11/2026: os resultados voltam ao modelo no formato da Messages API, todos numa só mensagem,\n// um bloco tool_result por chamada, como o agente da bateria (ADR 0010).\n// Versão 0.1, de 18/11/2026.\nconst estado = JSON.parse(JSON.stringify($('Interpretar').last().json.estado));\nconst saidas = $input.all();\nconst s = estado.sessao;\nconst blocos = [];\nestado.pendentes.forEach((c, i) => {\n  const o = (saidas[i] && saidas[i].json) || {};\n  let resultado = o.resultado;\n  let efeitos = o.efeitos || {};\n  let falha = null;\n  if (!resultado || typeof resultado !== 'object') {\n    falha = String(o.error || o.message || 'subfluxo sem resultado').slice(0, 300);\n    resultado = { erro: 'ferramenta_indisponivel' };\n    efeitos = {};\n  }\n  if (efeitos.nivel_verificacao) s.nivel_verificacao = efeitos.nivel_verificacao;\n  if (efeitos.primeiro_nome) s.primeiro_nome = efeitos.primeiro_nome;\n  if (efeitos.verificacao_bloqueada) s.verificacao_bloqueada = true;\n  if (efeitos.atribuida_a_humano) s.atribuida_a_humano = true;\n  if (efeitos.urgencia_aberta) s.urgencia_aberta = true;\n  for (const n of efeitos.numeros_permitidos || []) if (!estado.numeros_permitidos.includes(n)) estado.numeros_permitidos.push(n);\n  estado.chamadas.push({ chamada_externa: c.id, nome: c.nome, entrada: c.argumentos, resultado, sucesso: !resultado.erro, erro: falha || resultado.erro || null });\n  blocos.push({ type: 'tool_result', tool_use_id: c.id, content: JSON.stringify(resultado) });\n});\nif (blocos.length) estado.entrada.push({ role: 'user', content: blocos });\nestado.pendentes = [];\nreturn [{ json: { estado } }];\n",
+          "language": "javaScript",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "10429b86-77b0-4745-93a2-96246fe2d7dc",
+        "name": "Anthropic · Messages",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          2860,
+          -200
+        ],
+        "parameters": {
+          "authentication": "predefinedCredentialType",
+          "contentType": "json",
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "anthropic-version",
+                "value": "={{ $('Especificação').first().json.parametros.versao_da_api }}"
+              }
+            ]
+          },
+          "jsonBody": "={{ JSON.stringify($json.corpo) }}",
+          "method": "POST",
+          "nodeCredentialType": "anthropicApi",
+          "options": {
+            "timeout": 180000
+          },
+          "sendBody": true,
+          "sendHeaders": true,
+          "specifyBody": "json",
+          "specifyHeaders": "keypair",
+          "url": "https://api.anthropic.com/v1/messages"
+        },
+        "onError": "continueRegularOutput",
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 3000,
+        "credentials": {
+          "anthropicApi": {
+            "id": "skuGplpC5IMVmZm3",
+            "name": "Anthropic - HSADV"
+          }
+        }
+      },
+      {
+        "id": "0127df08-c54e-4560-9a58-7b075a8e2014",
+        "name": "Nova tentativa?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          3520,
+          -400
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "leftValue": "={{ $json.estado.repetir }}",
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                }
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          }
+        }
+      }
+    ],
+    "connections": {
+      "Entrada": {
+        "main": [
+          [
+            {
+              "node": "Especificação",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Especificação": {
+        "main": [
+          [
+            {
+              "node": "Preparar",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Preparar": {
+        "main": [
+          [
+            {
+              "node": "Encerrar sessões inativas",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Encerrar sessões inativas": {
+        "main": [
+          [
+            {
+              "node": "Sessão",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Travar a conversa": {
+        "main": [
+          [
+            {
+              "node": "Travada?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Travada?": {
+        "main": [
+          [
+            {
+              "node": "Identificar o contato",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Conversa ocupada",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Identificar o contato": {
+        "main": [
+          [
+            {
+              "node": "Carregar sessão",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Carregar sessão": {
+        "main": [
+          [
+            {
+              "node": "Montar o turno",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Montar o turno": {
+        "main": [
+          [
+            {
+              "node": "Chama o modelo?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Chama o modelo?": {
+        "main": [
+          [
+            {
+              "node": "Preparar chamada",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Verificações posteriores",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Interpretar": {
+        "main": [
+          [
+            {
+              "node": "Continua o laço?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Continua o laço?": {
+        "main": [
+          [
+            {
+              "node": "Nova tentativa?",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Verificações posteriores",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Verificações posteriores": {
+        "main": [
+          [
+            {
+              "node": "Registrar o turno",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Ferramentas simuladas": {
+        "main": [
+          [
+            {
+              "node": "Preparar chamada",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Sessão": {
+        "main": [
+          [
+            {
+              "node": "Gravar mensagens recebidas",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Gravar mensagens recebidas": {
+        "main": [
+          [
+            {
+              "node": "Travar a conversa",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Registrar o turno": {
+        "main": [
+          [
+            {
+              "node": "Mensagens pendentes",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Mensagens pendentes": {
+        "main": [
+          [
+            {
+              "node": "Saída",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Simular ferramentas?": {
+        "main": [
+          [
+            {
+              "node": "Ferramentas simuladas",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Preparar ferramentas",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Preparar ferramentas": {
+        "main": [
+          [
+            {
+              "node": "Executar ferramenta",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Executar ferramenta": {
+        "main": [
+          [
+            {
+              "node": "Aplicar resultados",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Aplicar resultados": {
+        "main": [
+          [
+            {
+              "node": "Preparar chamada",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Preparar chamada": {
+        "main": [
+          [
+            {
+              "node": "Anthropic · Messages",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Anthropic · Messages": {
+        "main": [
+          [
+            {
+              "node": "Interpretar",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Nova tentativa?": {
+        "main": [
+          [
+            {
+              "node": "Preparar chamada",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Simular ferramentas?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Fábio Schramm (via MCP)",
+    "name": "Núcleo 0.4: credencial Anthropic - HSADV ligada",
+    "description": "Rascunho, sem publicar: liga a credencial Anthropic - HSADV, criada pela gestão em 27/11/2026, ao nó Anthropic · Messages.",
+    "autosaved": false,
+    "createdAt": "2026-11-27T11:11:13.479Z",
+    "updatedAt": "2026-11-27T11:11:13.479Z"
+  }
+}

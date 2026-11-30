@@ -1,0 +1,199 @@
+{
+  "id": "GdCZV6VuPCQkbkUp",
+  "name": "REC · Teste · Conversa",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-11-18T23:04:40.232Z",
+  "updatedAt": "2026-11-19T00:08:31.262Z",
+  "isArchived": false,
+  "versionId": "8d6e6f72-4161-4d9f-855d-7cbf194eb929",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "87516f6f-584d-4fbc-a2cf-cd707f83aa7e",
+      "name": "Pedido de teste",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rec-teste-conversa",
+        "authentication": "none",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson"
+      },
+      "webhookId": "4c2bd22b-06d1-4976-ad33-d3d423dfec00"
+    },
+    {
+      "id": "1841d379-570d-4951-8a7f-b92e5e08b74f",
+      "name": "Montar a entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Teste · entrada do núcleo a partir do corpo do pedido; ferramentas simuladas, salvo com ferramentas_reais verdadeiro.\n// Com simultaneas (lista de listas de mensagens), devolve um item por lista, disparados juntos, para testar a trava.\nconst b = $input.first().json.body || {};\nconst montar = (mensagens) => ({ json: {\n  conversa_externa: String(b.conversa_externa || ''),\n  contato_externo: String(b.contato_externo || ''),\n  telefone: b.telefone ? String(b.telefone) : '',\n  mensagens,\n  agora: b.agora || null,\n  reprocessar: b.reprocessar === true,\n  simular_ferramentas: b.ferramentas_reais !== true,\n  simultanea: Array.isArray(b.simultaneas),\n} });\nif (Array.isArray(b.simultaneas)) return b.simultaneas.map((m) => montar(m));\nreturn [montar(Array.isArray(b.mensagens) ? b.mensagens : [{ texto: String(b.texto || '') }])];\n",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "d6021e3f-9bf6-44f8-a3a3-e413ecf30df3",
+      "name": "Núcleo",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        660,
+        60
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "6h8pcaxmlHh3wt48"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "3f474d7d-ab13-44c3-81c0-452b5cfb3ad8",
+      "name": "Sticky Note 83df40bf",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Teste · Conversa\n\nUtilitário de teste do núcleo do agente (documento 00, item 5.4): recebe uma conversa fictícia e devolve a resposta e o resumo do turno. Só por execução manual, com ferramentas simuladas; fica despublicado.",
+        "color": 5,
+        "width": 608,
+        "height": 224
+      }
+    },
+    {
+      "id": "362eba1d-7dbd-4207-9d44-0cd562d808f4",
+      "name": "Simultâneas?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.simultanea }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        }
+      }
+    },
+    {
+      "id": "0fe0bca9-dc31-42fb-bf09-9c3895d85bf1",
+      "name": "Núcleo em paralelo",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        660,
+        -160
+      ],
+      "parameters": {
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        },
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "6h8pcaxmlHh3wt48"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Pedido de teste": {
+      "main": [
+        [
+          {
+            "node": "Montar a entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar a entrada": {
+      "main": [
+        [
+          {
+            "node": "Simultâneas?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simultâneas?": {
+      "main": [
+        [
+          {
+            "node": "Núcleo em paralelo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Núcleo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "GdCZV6VuPCQkbkUp",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-18T23:04:40.234Z",
+      "updatedAt": "2026-11-18T23:04:40.234Z"
+    }
+  ],
+  "activeVersion": null
+}

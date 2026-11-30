@@ -1,0 +1,360 @@
+{
+  "id": "yZCX4CBhOf0I8rqE",
+  "name": "REC · Ferramenta · registrar_documento",
+  "active": true,
+  "activeVersionId": "baca4f23-df2c-4aad-abd6-4d07474c61b3",
+  "createdAt": "2026-11-18T23:56:08.610Z",
+  "updatedAt": "2026-11-18T23:56:08.610Z",
+  "isArchived": false,
+  "versionId": "baca4f23-df2c-4aad-abd6-4d07474c61b3",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "74ecc5bd-7112-4a4c-aa3c-7a302d7e99d8",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "ba68b397-8d45-450d-ae74-9f3dfcd9f6a9",
+      "name": "Ler a sessão e as mídias",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select x.perfil, x.nivel_verificacao, x.consentimento_ia, x.pastas_oferecidas,\n       exists (select 1 from recepcao.verificacao_tentativa v\n                where v.sessao_id = x.id and v.resultado = 'confere'\n                  and v.criada_em > now() - make_interval(mins => $2::int)) as verificada_agora,\n       (select coalesce(jsonb_agg(m.midia_externa), '[]'::jsonb) from recepcao.mensagem m\n         where m.sessao_id = x.id and m.direcao = 'recebida' and m.midia_externa is not null) as midias\n  from recepcao.sessao x\n where x.id = $1::bigint;",
+        "options": {
+          "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $('Entrada').first().json.parametros.ferramentas.verificacao.validade_nivel_2_minutos ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "4872a1d3-aeca-4578-8f94-32d822a485c6",
+      "name": "Conferir o pedido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// registrar_documento · Conferir o pedido: cada mídia precisa ser desta conversa; pasta pela mesma regra de\n// registrar_solicitacao e, além disso, com termo de consentimento sobre IA.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-16, Q-43 e RN-11.\nconst ent = $('Entrada').first().json;\nconst a = ent.argumentos || {};\nconst s = $input.first().json || {};\nconst ids = [...new Set((Array.isArray(a.midia_ids) ? a.midia_ids : []).map((x) => String(x).trim()).filter(Boolean))];\nconst daConversa = new Set(Array.isArray(s.midias) ? s.midias : []);\nlet resposta = null;\nif (!ids.length || ids.some((i) => !daConversa.has(i))) resposta = { erro: 'midia_nao_encontrada' };\nlet pasta = null;\nlet recusada = false;\nif (!resposta && a.pasta_id) {\n  const p = (Array.isArray(s.pastas_oferecidas) ? s.pastas_oferecidas : []).find((x) => x.pasta_id === String(a.pasta_id).trim());\n  if (p && Number(s.nivel_verificacao) >= 2 && s.verificada_agora === true) {\n    if (s.consentimento_ia === 'assinado') pasta = Number(p.pasta);\n  } else {\n    recusada = true;\n  }\n}\nconst identificado = s.perfil === 'cliente' && Number(s.nivel_verificacao) >= 1;\nconst destino = identificado ? (pasta ? 'tarefa' : 'pessoa') : 'nenhum';\nreturn [{ json: {\n  resposta,\n  gravar: !resposta,\n  midias: ids,\n  descricao: String(a.descricao_informada || '').trim().slice(0, 1000),\n  pasta,\n  pasta_recusada: recusada,\n  destino,\n  situacao: destino === 'nenhum' ? 'na_caixa' : 'recebido',\n} }];\n"
+      }
+    },
+    {
+      "id": "798466f2-dc73-4ce7-9ba1-e7f47dc437de",
+      "name": "Gravar os documentos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with ja as (\n  select d.protocolo from recepcao.documento d\n   where d.midia_externa in (select jsonb_array_elements_text($2::jsonb)) order by d.id limit 1\n), p as (\n  -- Protocolo novo só quando houver arquivo ainda não registrado; o repetido devolve o protocolo dele.\n  select recepcao.novo_protocolo() as protocolo\n   where $7::boolean\n     and exists (select 1 from jsonb_array_elements_text($2::jsonb) as m(midia)\n                  where not exists (select 1 from recepcao.documento d where d.midia_externa = m.midia))\n), d as (\n  insert into recepcao.documento (sessao_id, protocolo, midia_externa, descricao_informada, pasta_id, destino_ged, situacao)\n  select $1::bigint, p.protocolo, m.midia, $3, $4::bigint, $5, $6\n    from p, jsonb_array_elements_text($2::jsonb) as m(midia)\n  on conflict (midia_externa) do nothing\n  returning id\n), e as (\n  insert into recepcao.evento_seguranca (sessao_id, tipo, detalhe)\n  select $1::bigint, 'pasta_nao_autorizada', jsonb_build_object('ferramenta', 'registrar_documento')\n   where $8::boolean\n  returning 1\n)\nselect coalesce((select protocolo from p), (select protocolo from ja)) as protocolo, (select count(*) from d) as gravados;",
+        "options": {
+          "queryReplacement": "={{ (() => { const v = $json; return [ $('Entrada').first().json.sessao_id, JSON.stringify(v.midias), v.descricao, v.pasta, v.destino, v.situacao, v.gravar, v.pasta_recusada ]; })() }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "e39250dd-d81f-45a4-9c63-ed9ae3c1c0a5",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// registrar_documento · Resultado: protocolo e quantidade de arquivos.\n// Versão 0.1, de 18/11/2026. O envio ao GED sai depois, a partir dos documentos gravados, sem repetir arquivo.\nconst pre = $('Conferir o pedido').first().json;\nif (pre.resposta) return [{ json: { resultado: pre.resposta, efeitos: {} } }];\nconst r = $input.first().json || {};\nreturn [{ json: { resultado: { protocolo: r.protocolo, quantidade: pre.midias.length }, efeitos: {} } }];\n"
+      }
+    },
+    {
+      "id": "e355476a-7532-42c0-9589-27e75bee6dc1",
+      "name": "Sticky Note 0915c2d9",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Ferramenta · registrar_documento\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+        "color": 4,
+        "width": 160,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler a sessão e as mídias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler a sessão e as mídias": {
+      "main": [
+        [
+          {
+            "node": "Conferir o pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir o pedido": {
+      "main": [
+        [
+          {
+            "node": "Gravar os documentos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar os documentos": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "yZCX4CBhOf0I8rqE",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-18T23:56:08.612Z",
+      "updatedAt": "2026-11-18T23:56:08.612Z"
+    }
+  ],
+  "activeVersion": {
+    "versionId": "baca4f23-df2c-4aad-abd6-4d07474c61b3",
+    "workflowId": "yZCX4CBhOf0I8rqE",
+    "nodes": [
+      {
+        "id": "74ecc5bd-7112-4a4c-aa3c-7a302d7e99d8",
+        "name": "Entrada",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "passthrough"
+        }
+      },
+      {
+        "id": "ba68b397-8d45-450d-ae74-9f3dfcd9f6a9",
+        "name": "Ler a sessão e as mídias",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "select x.perfil, x.nivel_verificacao, x.consentimento_ia, x.pastas_oferecidas,\n       exists (select 1 from recepcao.verificacao_tentativa v\n                where v.sessao_id = x.id and v.resultado = 'confere'\n                  and v.criada_em > now() - make_interval(mins => $2::int)) as verificada_agora,\n       (select coalesce(jsonb_agg(m.midia_externa), '[]'::jsonb) from recepcao.mensagem m\n         where m.sessao_id = x.id and m.direcao = 'recebida' and m.midia_externa is not null) as midias\n  from recepcao.sessao x\n where x.id = $1::bigint;",
+          "options": {
+            "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $('Entrada').first().json.parametros.ferramentas.verificacao.validade_nivel_2_minutos ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "4872a1d3-aeca-4578-8f94-32d822a485c6",
+        "name": "Conferir o pedido",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          440,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// registrar_documento · Conferir o pedido: cada mídia precisa ser desta conversa; pasta pela mesma regra de\n// registrar_solicitacao e, além disso, com termo de consentimento sobre IA.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-16, Q-43 e RN-11.\nconst ent = $('Entrada').first().json;\nconst a = ent.argumentos || {};\nconst s = $input.first().json || {};\nconst ids = [...new Set((Array.isArray(a.midia_ids) ? a.midia_ids : []).map((x) => String(x).trim()).filter(Boolean))];\nconst daConversa = new Set(Array.isArray(s.midias) ? s.midias : []);\nlet resposta = null;\nif (!ids.length || ids.some((i) => !daConversa.has(i))) resposta = { erro: 'midia_nao_encontrada' };\nlet pasta = null;\nlet recusada = false;\nif (!resposta && a.pasta_id) {\n  const p = (Array.isArray(s.pastas_oferecidas) ? s.pastas_oferecidas : []).find((x) => x.pasta_id === String(a.pasta_id).trim());\n  if (p && Number(s.nivel_verificacao) >= 2 && s.verificada_agora === true) {\n    if (s.consentimento_ia === 'assinado') pasta = Number(p.pasta);\n  } else {\n    recusada = true;\n  }\n}\nconst identificado = s.perfil === 'cliente' && Number(s.nivel_verificacao) >= 1;\nconst destino = identificado ? (pasta ? 'tarefa' : 'pessoa') : 'nenhum';\nreturn [{ json: {\n  resposta,\n  gravar: !resposta,\n  midias: ids,\n  descricao: String(a.descricao_informada || '').trim().slice(0, 1000),\n  pasta,\n  pasta_recusada: recusada,\n  destino,\n  situacao: destino === 'nenhum' ? 'na_caixa' : 'recebido',\n} }];\n"
+        }
+      },
+      {
+        "id": "798466f2-dc73-4ce7-9ba1-e7f47dc437de",
+        "name": "Gravar os documentos",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          660,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "with ja as (\n  select d.protocolo from recepcao.documento d\n   where d.midia_externa in (select jsonb_array_elements_text($2::jsonb)) order by d.id limit 1\n), p as (\n  -- Protocolo novo só quando houver arquivo ainda não registrado; o repetido devolve o protocolo dele.\n  select recepcao.novo_protocolo() as protocolo\n   where $7::boolean\n     and exists (select 1 from jsonb_array_elements_text($2::jsonb) as m(midia)\n                  where not exists (select 1 from recepcao.documento d where d.midia_externa = m.midia))\n), d as (\n  insert into recepcao.documento (sessao_id, protocolo, midia_externa, descricao_informada, pasta_id, destino_ged, situacao)\n  select $1::bigint, p.protocolo, m.midia, $3, $4::bigint, $5, $6\n    from p, jsonb_array_elements_text($2::jsonb) as m(midia)\n  on conflict (midia_externa) do nothing\n  returning id\n), e as (\n  insert into recepcao.evento_seguranca (sessao_id, tipo, detalhe)\n  select $1::bigint, 'pasta_nao_autorizada', jsonb_build_object('ferramenta', 'registrar_documento')\n   where $8::boolean\n  returning 1\n)\nselect coalesce((select protocolo from p), (select protocolo from ja)) as protocolo, (select count(*) from d) as gravados;",
+          "options": {
+            "queryReplacement": "={{ (() => { const v = $json; return [ $('Entrada').first().json.sessao_id, JSON.stringify(v.midias), v.descricao, v.pasta, v.destino, v.situacao, v.gravar, v.pasta_recusada ]; })() }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "e39250dd-d81f-45a4-9c63-ed9ae3c1c0a5",
+        "name": "Resultado",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          880,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// registrar_documento · Resultado: protocolo e quantidade de arquivos.\n// Versão 0.1, de 18/11/2026. O envio ao GED sai depois, a partir dos documentos gravados, sem repetir arquivo.\nconst pre = $('Conferir o pedido').first().json;\nif (pre.resposta) return [{ json: { resultado: pre.resposta, efeitos: {} } }];\nconst r = $input.first().json || {};\nreturn [{ json: { resultado: { protocolo: r.protocolo, quantidade: pre.midias.length }, efeitos: {} } }];\n"
+        }
+      },
+      {
+        "id": "e355476a-7532-42c0-9589-27e75bee6dc1",
+        "name": "Sticky Note 0915c2d9",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          -32,
+          -96
+        ],
+        "parameters": {
+          "content": "## REC · Ferramenta · registrar_documento\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+          "color": 4,
+          "width": 160,
+          "height": 224
+        }
+      }
+    ],
+    "connections": {
+      "Entrada": {
+        "main": [
+          [
+            {
+              "node": "Ler a sessão e as mídias",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Ler a sessão e as mídias": {
+        "main": [
+          [
+            {
+              "node": "Conferir o pedido",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Conferir o pedido": {
+        "main": [
+          [
+            {
+              "node": "Gravar os documentos",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Gravar os documentos": {
+        "main": [
+          [
+            {
+              "node": "Resultado",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Fábio Schramm (via MCP)",
+    "name": "Ferramenta 0.1",
+    "description": "Created with 6 nodes: Entrada, Ler a sessão e as mídias, Conferir o pedido, Gravar os documentos, Resultado and 1 more",
+    "autosaved": false,
+    "createdAt": "2026-11-18T23:56:08.614Z",
+    "updatedAt": "2026-11-18T23:56:08.614Z"
+  }
+}

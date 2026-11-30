@@ -1,0 +1,286 @@
+{
+  "id": "HT0qXodP5STyAUDa",
+  "name": "REC · Ferramenta · registrar_triagem",
+  "active": true,
+  "activeVersionId": "3bd0bfea-bad1-441e-8c2b-46c19d2c8cd6",
+  "createdAt": "2026-11-18T23:53:12.913Z",
+  "updatedAt": "2026-11-18T23:53:12.913Z",
+  "isArchived": false,
+  "versionId": "3bd0bfea-bad1-441e-8c2b-46c19d2c8cd6",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "3ff951e1-528a-4a1e-9334-0cc54b937cf8",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "172676cd-ceb8-43e7-89e8-1e46b90f9dc5",
+      "name": "Conferir os dados",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// registrar_triagem · Conferir os dados: limites de tamanho que o modo estrito não valida.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-47.\nconst ent = $('Entrada').first().json;\nconst a = JSON.parse(JSON.stringify(ent.argumentos || {}));\nconst corta = (t, n) => (typeof t === 'string' ? t.trim().slice(0, n) : t);\na.nome_informado = corta(a.nome_informado, 200);\na.cidade = corta(a.cidade, 120);\na.resumo_relato = corta(a.resumo_relato, 4000);\na.parte_contraria = corta(a.parte_contraria, 300);\na.como_conheceu = corta(a.como_conheceu, 300);\na.pendencias = Array.isArray(a.pendencias) ? a.pendencias.slice(0, 20).map((p) => corta(p, 300)) : [];\nif (a.empresa && typeof a.empresa === 'object') {\n  a.empresa = { nome: corta(a.empresa.nome, 200), funcao_de_quem_escreve: corta(a.empresa.funcao_de_quem_escreve, 120), empregados_informados: corta(a.empresa.empregados_informados, 60) };\n}\nconst areas = ent.parametros.ferramentas.areas.map((x) => x.codigo).concat(['fora_da_lista', 'nao_identificada']);\nreturn [{ json: {\n  area: areas.includes(a.area_provavel) ? a.area_provavel : 'nao_identificada',\n  advogado_pedido: a.advogado_pedido || null,\n  urgencia: a.urgencia_declarada === true,\n  dados: a,\n} }];\n"
+      }
+    },
+    {
+      "id": "70129142-5080-4513-9045-d185bfc22d7d",
+      "name": "Gravar a triagem",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into recepcao.triagem (sessao_id, protocolo, area_provavel, advogado_pedido, urgencia_declarada, dados)\nvalues ($1::bigint, recepcao.novo_protocolo(), $2, $3, $4::boolean, $5::jsonb)\nreturning protocolo;",
+        "options": {
+          "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $json.area, $json.advogado_pedido, $json.urgencia, JSON.stringify($json.dados) ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "31ea0272-d9c6-44fa-84be-1ded4263ef53",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// registrar_triagem · Resultado: protocolo para a pessoa; urgência declarada abre a urgência da sessão.\n// Versão 0.1, de 18/11/2026.\nconst pre = $('Conferir os dados').first().json;\nconst r = $input.first().json;\nconst efeitos = pre.urgencia ? { urgencia_aberta: true } : {};\nreturn [{ json: { resultado: { protocolo: r.protocolo }, efeitos } }];\n"
+      }
+    },
+    {
+      "id": "511b84d4-1851-42c2-9d98-618f0ef64243",
+      "name": "Sticky Note 8215f4e5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Ferramenta · registrar_triagem\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+        "color": 4,
+        "width": 160,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Conferir os dados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir os dados": {
+      "main": [
+        [
+          {
+            "node": "Gravar a triagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar a triagem": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "HT0qXodP5STyAUDa",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-18T23:53:12.914Z",
+      "updatedAt": "2026-11-18T23:53:12.914Z"
+    }
+  ],
+  "activeVersion": {
+    "versionId": "3bd0bfea-bad1-441e-8c2b-46c19d2c8cd6",
+    "workflowId": "HT0qXodP5STyAUDa",
+    "nodes": [
+      {
+        "id": "3ff951e1-528a-4a1e-9334-0cc54b937cf8",
+        "name": "Entrada",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "passthrough"
+        }
+      },
+      {
+        "id": "172676cd-ceb8-43e7-89e8-1e46b90f9dc5",
+        "name": "Conferir os dados",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// registrar_triagem · Conferir os dados: limites de tamanho que o modo estrito não valida.\n// Versão 0.1, de 18/11/2026. Contrato em agente/ferramentas.json; Q-47.\nconst ent = $('Entrada').first().json;\nconst a = JSON.parse(JSON.stringify(ent.argumentos || {}));\nconst corta = (t, n) => (typeof t === 'string' ? t.trim().slice(0, n) : t);\na.nome_informado = corta(a.nome_informado, 200);\na.cidade = corta(a.cidade, 120);\na.resumo_relato = corta(a.resumo_relato, 4000);\na.parte_contraria = corta(a.parte_contraria, 300);\na.como_conheceu = corta(a.como_conheceu, 300);\na.pendencias = Array.isArray(a.pendencias) ? a.pendencias.slice(0, 20).map((p) => corta(p, 300)) : [];\nif (a.empresa && typeof a.empresa === 'object') {\n  a.empresa = { nome: corta(a.empresa.nome, 200), funcao_de_quem_escreve: corta(a.empresa.funcao_de_quem_escreve, 120), empregados_informados: corta(a.empresa.empregados_informados, 60) };\n}\nconst areas = ent.parametros.ferramentas.areas.map((x) => x.codigo).concat(['fora_da_lista', 'nao_identificada']);\nreturn [{ json: {\n  area: areas.includes(a.area_provavel) ? a.area_provavel : 'nao_identificada',\n  advogado_pedido: a.advogado_pedido || null,\n  urgencia: a.urgencia_declarada === true,\n  dados: a,\n} }];\n"
+        }
+      },
+      {
+        "id": "70129142-5080-4513-9045-d185bfc22d7d",
+        "name": "Gravar a triagem",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          440,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "insert into recepcao.triagem (sessao_id, protocolo, area_provavel, advogado_pedido, urgencia_declarada, dados)\nvalues ($1::bigint, recepcao.novo_protocolo(), $2, $3, $4::boolean, $5::jsonb)\nreturning protocolo;",
+          "options": {
+            "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $json.area, $json.advogado_pedido, $json.urgencia, JSON.stringify($json.dados) ] }}",
+            "connectionTimeout": 20
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "LndNofFMfXGWchc1",
+            "name": "Postgres - Agente de Recepção"
+          }
+        },
+        "executeOnce": true,
+        "alwaysOutputData": true
+      },
+      {
+        "id": "31ea0272-d9c6-44fa-84be-1ded4263ef53",
+        "name": "Resultado",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          660,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// registrar_triagem · Resultado: protocolo para a pessoa; urgência declarada abre a urgência da sessão.\n// Versão 0.1, de 18/11/2026.\nconst pre = $('Conferir os dados').first().json;\nconst r = $input.first().json;\nconst efeitos = pre.urgencia ? { urgencia_aberta: true } : {};\nreturn [{ json: { resultado: { protocolo: r.protocolo }, efeitos } }];\n"
+        }
+      },
+      {
+        "id": "511b84d4-1851-42c2-9d98-618f0ef64243",
+        "name": "Sticky Note 8215f4e5",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          -32,
+          -96
+        ],
+        "parameters": {
+          "content": "## REC · Ferramenta · registrar_triagem\n\nFerramenta real do agente de recepção, chamada só pelo núcleo, com a sessão vinda do banco; contrato em agente/ferramentas.json. Gerado por agente/n8n/montar-ferramentas.js; não editar à mão.",
+          "color": 4,
+          "width": 160,
+          "height": 224
+        }
+      }
+    ],
+    "connections": {
+      "Entrada": {
+        "main": [
+          [
+            {
+              "node": "Conferir os dados",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Conferir os dados": {
+        "main": [
+          [
+            {
+              "node": "Gravar a triagem",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Gravar a triagem": {
+        "main": [
+          [
+            {
+              "node": "Resultado",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Fábio Schramm (via MCP)",
+    "name": "Ferramenta 0.1",
+    "description": "Created with 5 nodes: Entrada, Conferir os dados, Gravar a triagem, Resultado, Sticky Note 8215f4e5",
+    "autosaved": false,
+    "createdAt": "2026-11-18T23:53:12.915Z",
+    "updatedAt": "2026-11-18T23:53:12.915Z"
+  }
+}

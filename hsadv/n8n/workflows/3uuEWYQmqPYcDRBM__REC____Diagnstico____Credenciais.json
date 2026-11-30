@@ -1,0 +1,211 @@
+{
+  "id": "3uuEWYQmqPYcDRBM",
+  "name": "REC · Diagnóstico · Credenciais",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-11-18T20:02:40.440Z",
+  "updatedAt": "2026-11-27T11:15:07.440Z",
+  "isArchived": false,
+  "versionId": "4a97009f-c1bf-412e-93bf-b69e115c39fe",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "101722fa-adf4-49c3-a855-326619592f87",
+      "name": "Executar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "85fb6f22-d70a-43a9-80a9-7a9bc5850e57",
+      "name": "Banco · conferência",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Só usuário, privilégios, contagens e situação das consultas sincronizadas; nenhum dado pessoal.\nselect jsonb_build_object(\n  'usuario', current_user,\n  'grava_sessao', has_table_privilege('recepcao.sessao', 'INSERT'),\n  'apaga_sessao', has_table_privilege('recepcao.sessao', 'DELETE'),\n  'grava_tentativa', has_table_privilege('recepcao.verificacao_tentativa', 'INSERT'),\n  'altera_tentativa', has_table_privilege('recepcao.verificacao_tentativa', 'UPDATE'),\n  'le_v_pessoa', has_table_privilege('recepcao.v_pessoa', 'SELECT'),\n  'le_v_pessoa_interna', has_table_privilege('recepcao.v_pessoa_interna', 'SELECT'),\n  'le_v_telefone', has_table_privilege('recepcao.v_telefone', 'SELECT'),\n  'executa_identificar_contato', has_function_privilege('recepcao.identificar_contato(text)', 'EXECUTE'),\n  'executa_travar_sessao', has_function_privilege('recepcao.travar_sessao(bigint, text, integer)', 'EXECUTE'),\n  'usa_esquema_sync', has_schema_privilege('sync', 'USAGE'),\n  'pessoas_visiveis', (select count(*) from recepcao.v_pessoa),\n  'pastas_visiveis', (select count(*) from recepcao.v_pasta),\n  'sessoes', (select count(*) from recepcao.sessao),\n  'identificacao_de_numero_invalido', (select i.motivo from recepcao.identificar_contato('000') i limit 1),\n  'consultas_sincronizadas', (select jsonb_agg(jsonb_build_object('consulta', consulta, 'cadencia_horas', round(cadencia_min / 60.0, 1), 'horas_desde_a_ultima', round(extract(epoch from now() - ultima_execucao_ok) / 3600.0, 1)) order by consulta) from recepcao.v_sincronizacao)\n) as conferencia;",
+        "options": {
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "5a9fce2b-d8df-49fa-9a68-36d995c472ed",
+      "name": "OpenAI · modelos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.openai.com/v1/models",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "MXAr0JYoVu6IHdXx",
+          "name": "OpenAI - HSADV"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "6744f56f-cbe1-42a0-abc0-4fc180239da3",
+      "name": "Resumo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Só situações; nenhum valor de credencial.\nconst b = $('Banco · conferência').first().json;\nconst o = $('OpenAI · modelos').first().json;\nconst a = $('Anthropic · modelo').first().json;\nconst banco = b.error ? { resposta: 'falhou', motivo: String(b.error.message || b.error).slice(0, 200) } : b.conferencia;\nlet modelos;\nif (o.error) {\n  modelos = { resposta: 'falhou', motivo: String(o.error.message || o.error).slice(0, 200) };\n} else {\n  const ids = (o.data || []).map((m) => m.id);\n  modelos = { resposta: 'ok', modelos_disponiveis: ids.length, modelo_do_agente: ids.includes('gpt-6.1-sol') ? 'gpt-6.1-sol disponível' : 'gpt-6.1-sol não encontrado' };\n}\nconst anthropic = a.error\n  ? { resposta: 'falhou', motivo: String(a.error.message || a.error).slice(0, 200) }\n  : { resposta: 'ok', modelo_do_agente: a.id === 'claude-opus-5-5' ? 'claude-opus-5-5 disponível' : 'modelo não encontrado' };\nreturn [{ json: { banco, openai: modelos, anthropic } }];",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "77cc68ae-e288-4fb8-8bf2-b57b40508a6e",
+      "name": "Sticky Note 1efea64d",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Diagnóstico · Credenciais\n\nConfere, por execução manual, a conexão das credenciais do agente no n8n da VPS: no banco, o usuário, os privilégios e contagens, sem dado pessoal; na OpenAI, a lista de modelos, que não gasta nada. Despublicado. A credencial do AutoJur fica para o teste de escrita na pasta de teste.",
+        "color": 4,
+        "width": 944,
+        "height": 224
+      }
+    },
+    {
+      "id": "87801202-35c6-441b-af25-0035b3a929f8",
+      "name": "Anthropic · modelo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        650,
+        160
+      ],
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2026-10-21"
+            }
+          ]
+        },
+        "method": "GET",
+        "nodeCredentialType": "anthropicApi",
+        "options": {
+          "timeout": 20000
+        },
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "url": "https://api.anthropic.com/v1/models/claude-opus-5-5"
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": "skuGplpC5IMVmZm3",
+          "name": "Anthropic - HSADV"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Executar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Banco · conferência",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Banco · conferência": {
+      "main": [
+        [
+          {
+            "node": "OpenAI · modelos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI · modelos": {
+      "main": [
+        [
+          {
+            "node": "Anthropic · modelo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anthropic · modelo": {
+      "main": [
+        [
+          {
+            "node": "Resumo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "3uuEWYQmqPYcDRBM",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-18T20:02:40.443Z",
+      "updatedAt": "2026-11-18T20:02:40.443Z"
+    }
+  ],
+  "activeVersion": null
+}

@@ -1,0 +1,380 @@
+{
+  "id": "KlNiUaiNZGPwor1k",
+  "name": "REC · Teste · Caixa",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-11-27T14:22:01.030Z",
+  "updatedAt": "2026-11-27T15:50:18.296Z",
+  "isArchived": false,
+  "versionId": "ac40271e-0373-489f-91dc-74eaadf9021a",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "29de96df-df79-4acd-8f59-f687968df946",
+      "name": "Pedido de teste",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rec-teste-caixa",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson"
+      },
+      "webhookId": "a23f4797-a759-46af-a6be-91eacb38dc7c"
+    },
+    {
+      "id": "9c1db1bb-c85a-4e7f-9e1f-7409ccc36cbe",
+      "name": "Montar o pedido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Teste · cliente fictício na caixa de teste do Chatwoot, pela interface pública da caixa. Sem contato e conversa no\n// pedido, cria os dois; com eles, continua a mesma conversa. Com textos, envia as mensagens em sequência, duas segundos\n// uma da outra, para testar a janela de silêncio. Só dados fictícios. O identificador da caixa de teste fica só aqui, no\n// n8n da VPS, e não vai ao repositório.\nconst b = $input.first().json.body || {};\nconst textos = Array.isArray(b.textos) && b.textos.length ? b.textos.map(String) : [String(b.texto || '')];\nreturn [{ json: {\n  base: 'https://app.chatwoot.com/public/api/v1/inboxes/KJYtU9AdMRxCi5J6cEmNCWQ7',\n  nome: String(b.nome || 'Teste Contato Ficticio'),\n  contato: String(b.contato || ''),\n  conversa: String(b.conversa || ''),\n  textos,\n  espera_segundos: Math.min(60, Math.max(15, Number(b.espera_segundos) || 45)),\n} }];"
+      }
+    },
+    {
+      "id": "25a08b56-087a-4b26-8f0b-d37a947d699b",
+      "name": "Conversa nova?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !$json.conversa }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "f3708267-e56b-4df8-bfff-6b8e6445d302",
+      "name": "Criar contato",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Montar o pedido').first().json.base }}/contacts",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $('Montar o pedido').first().json.nome }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      }
+    },
+    {
+      "id": "d1d10b8f-c132-4c5a-86ec-a32053a489c1",
+      "name": "Criar conversa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Montar o pedido').first().json.base }}/contacts/{{ $('Criar contato').first().json.source_id }}/conversations",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 20000
+        }
+      }
+    },
+    {
+      "id": "7c810ce4-16c0-4da6-bbfa-e8722b08470d",
+      "name": "Ids novos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -120
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const p = $('Montar o pedido').first().json;\nconst contato = String($('Criar contato').first().json.source_id);\nconst conversa = String($input.first().json.id);\nreturn p.textos.map((texto) => ({ json: { contato, conversa, texto } }));"
+      }
+    },
+    {
+      "id": "0038073e-b4ec-445f-9c2c-74d4f43acd4f",
+      "name": "Enviar a mensagem",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Montar o pedido').first().json.base }}/contacts/{{ $json.contato }}/conversations/{{ $json.conversa }}/messages",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content: $json.texto }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchInterval": 2000,
+              "batchSize": 1
+            }
+          },
+          "timeout": 20000
+        }
+      }
+    },
+    {
+      "id": "0dc96560-d3f2-4dbf-92dc-62f192bcc04f",
+      "name": "Ids existentes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        120
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const p = $('Montar o pedido').first().json;\nreturn p.textos.map((texto) => ({ json: { contato: p.contato, conversa: p.conversa, texto } }));"
+      }
+    },
+    {
+      "id": "92a930af-8edd-426c-80ca-954d8feefda4",
+      "name": "Esperar a resposta",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ $('Montar o pedido').first().json.espera_segundos }}",
+        "unit": "seconds"
+      },
+      "webhookId": "ee9b6369-8a1a-459b-b06a-9292917b37ff",
+      "executeOnce": true
+    },
+    {
+      "id": "b0f293b4-cb4f-4c24-8c60-b32a6df5440d",
+      "name": "Ler a conversa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Montar o pedido').first().json.base }}/contacts/{{ ($('Ids novos').isExecuted ? $('Ids novos') : $('Ids existentes')).first().json.contato }}/conversations/{{ ($('Ids novos').isExecuted ? $('Ids novos') : $('Ids existentes')).first().json.conversa }}/messages",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "2e71af93-f3c4-4437-bc20-0aeb61574563",
+      "name": "Resumo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const ids = ($('Ids novos').isExecuted ? $('Ids novos') : $('Ids existentes')).first().json;\nconst itens = $input.all().map((i) => i.json);\nconst lista = itens.length === 1 && Array.isArray(itens[0]) ? itens[0] : (itens.length === 1 && Array.isArray(itens[0].payload) ? itens[0].payload : itens);\nconst tipo = (t) => (t === 0 || t === 'incoming' ? 'cliente' : t === 1 || t === 'outgoing' ? 'assistente' : String(t));\nreturn [{ json: { contato: ids.contato, conversa: ids.conversa, mensagens: lista.map((m) => ({ de: tipo(m.message_type), texto: m.content, em: m.created_at })) } }];"
+      }
+    },
+    {
+      "id": "cead8fbb-fae9-4a2f-ae0c-b6ddf0afb0a6",
+      "name": "Sticky Note 6dacd410",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Teste · Caixa\\n\\nCliente fictício na caixa de teste do Chatwoot, pela interface pública da caixa: cria contato e conversa, ou continua a informada, envia a mensagem, espera a resposta do assistente e devolve a conversa. Só execução manual, só dados fictícios; fica despublicado.",
+        "color": 5,
+        "width": 384,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Pedido de teste": {
+      "main": [
+        [
+          {
+            "node": "Montar o pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar o pedido": {
+      "main": [
+        [
+          {
+            "node": "Conversa nova?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conversa nova?": {
+      "main": [
+        [
+          {
+            "node": "Criar contato",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ids existentes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar contato": {
+      "main": [
+        [
+          {
+            "node": "Criar conversa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar conversa": {
+      "main": [
+        [
+          {
+            "node": "Ids novos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ids novos": {
+      "main": [
+        [
+          {
+            "node": "Enviar a mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar a mensagem": {
+      "main": [
+        [
+          {
+            "node": "Esperar a resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ids existentes": {
+      "main": [
+        [
+          {
+            "node": "Enviar a mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Esperar a resposta": {
+      "main": [
+        [
+          {
+            "node": "Ler a conversa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler a conversa": {
+      "main": [
+        [
+          {
+            "node": "Resumo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "KlNiUaiNZGPwor1k",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-27T14:22:01.040Z",
+      "updatedAt": "2026-11-27T14:22:01.040Z"
+    }
+  ],
+  "activeVersion": null
+}

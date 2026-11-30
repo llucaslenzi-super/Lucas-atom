@@ -1,0 +1,312 @@
+{
+  "id": "3pa2cE3hB8qf7rmz",
+  "name": "REC · Envio · Caixa",
+  "active": true,
+  "activeVersionId": "54d27db9-9510-4e93-bd8d-39dbbeeeaf41",
+  "createdAt": "2026-11-27T11:53:08.895Z",
+  "updatedAt": "2026-11-30T18:51:27.633Z",
+  "isArchived": false,
+  "versionId": "54d27db9-9510-4e93-bd8d-39dbbeeeaf41",
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "bff057ca-814c-46f6-9736-948a83ad3958",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "c91c3d0c-9217-4484-b37a-dfed0cb6c8d8",
+      "name": "Montar o envio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Caixa · Montar o envio (documento 04, itens 3.9 e 3.11; ADR 0006): transforma a saída do núcleo nas chamadas à\n// API do Chatwoot, feitas com o token do robô de atendimento. Homologação e autônomo: a resposta vai como mensagem, no\n// número de mensagens dos parâmetros, hoje uma só, com os parágrafos separados por linha em branco; com mais de uma, uma\n// por parágrafo, e o excedente junto na última. Copiloto: a resposta vai como nota privada, para a equipe enviar, editar ou\n// descartar, e a conversa é aberta, para aparecer à equipe. Com transferência, a conversa é atribuída à equipe\n// indicada, se houver, e aberta, o que a tira do robô, e uma nota privada registra o motivo.\n// Versão 0.3, de 27/11/2026: só o comentário, com o número de mensagens dos parâmetros, que passou a uma, porque cada\n// mensagem conta na cobrança do WhatsApp (documento 08, item 43.6).\n// Versão 0.2, de 27/11/2026: robô de atendimento no lugar do usuário próprio do assistente, sem desfazer atribuição,\n// porque o robô não é atribuído à conversa, e abertura da conversa no copiloto (documento 08, item 42).\n// Versão 0.1, de 27/11/2026.\nconst e = $input.first().json;\nconst caixa = e.caixa;\nconst base = String(caixa.endereco_da_api).replace(/\\/+$/, '') + '/api/v1/accounts/' + caixa.conta_id + '/conversations/' + e.conversa_id;\nconst chamadas = [];\nconst resposta = String(e.resposta || '').trim();\nif (resposta && !['ocupada', 'sem_mensagens', 'silencioso'].includes(e.resultado)) {\n  if (caixa.modo === 'copiloto') {\n    chamadas.push({ metodo: 'POST', url: base + '/messages', corpo: { content: 'Sugestão do assistente:\\n\\n' + resposta, message_type: 'outgoing', private: true } });\n  } else {\n    const partes = resposta.split(/\\n\\s*\\n/).map((x) => x.trim()).filter(Boolean);\n    const limite = Math.max(1, Number(caixa.mensagens_por_resposta) || 3);\n    const juntas = partes.length > limite ? [...partes.slice(0, limite - 1), partes.slice(limite - 1).join('\\n\\n')] : partes;\n    for (const parte of juntas) chamadas.push({ metodo: 'POST', url: base + '/messages', corpo: { content: parte, message_type: 'outgoing', private: false } });\n  }\n}\nconst transferir = e.transferida && ['enviado', 'transferido', 'barrado', 'degradado'].includes(e.resultado);\nif (!transferir && caixa.modo === 'copiloto' && chamadas.length) {\n  chamadas.push({ metodo: 'POST', url: base + '/toggle_status', corpo: { status: 'open' } });\n}\nif (transferir) {\n  if (caixa.equipe_da_transferencia_id != null) chamadas.push({ metodo: 'POST', url: base + '/assignments', corpo: { team_id: Number(caixa.equipe_da_transferencia_id) } });\n  chamadas.push({ metodo: 'POST', url: base + '/toggle_status', corpo: { status: 'open' } });\n  const motivos = (e.motivos || []).length ? ' Motivos: ' + e.motivos.join('; ') + '.' : '';\n  chamadas.push({ metodo: 'POST', url: base + '/messages', corpo: { content: 'Conversa transferida pelo assistente (resultado do turno: ' + e.resultado + ').' + motivos, message_type: 'outgoing', private: true } });\n}\nreturn chamadas.map((c, i) => ({ json: { ordem: i + 1, ...c } }));\n"
+      }
+    },
+    {
+      "id": "b97ecd36-7937-4660-94bf-cdd21e3fa13c",
+      "name": "Chamar o Chatwoot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "={{ $json.metodo }}",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.corpo) }}",
+        "options": {
+          "timeout": 20000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 300
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "JIcHRPIKgaEXxhDq",
+          "name": "Chatwoot - Assistente"
+        }
+      }
+    },
+    {
+      "id": "90288b99-b10e-442f-9fc8-bece0a72a033",
+      "name": "Resumo do envio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Caixa · Resumo do envio: quantas chamadas ao Chatwoot deram certo; nenhum conteúdo da conversa.\n// Versão 0.1, de 27/11/2026.\nconst saidas = $input.all();\nconst falhas = saidas.filter((s) => s.json.error).map((s) => String(s.json.error.message || s.json.error).slice(0, 200));\nreturn [{ json: { chamadas: saidas.length, falhas: falhas.length, motivos_das_falhas: falhas } }];\n"
+      }
+    },
+    {
+      "id": "3b8082d2-5baa-44c1-a42e-2c45b366e6a0",
+      "name": "Sticky Note 62a31baa",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Envio · Caixa\n\nPublica na conversa do Chatwoot a resposta do núcleo: mensagem em até três partes, ou nota privada no modo copiloto, e, com transferência, a atribuição à equipe e a nota do motivo (documento 04, item 3.11). Chamado só pelo REC · Entrada · Caixa. Gerado por agente/n8n/montar-caixa.js; não editar à mão.",
+        "color": 4,
+        "width": 384,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Montar o envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar o envio": {
+      "main": [
+        [
+          {
+            "node": "Chamar o Chatwoot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chamar o Chatwoot": {
+      "main": [
+        [
+          {
+            "node": "Resumo do envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "3pa2cE3hB8qf7rmz",
+      "projectId": "RKHHBXkZkvlb4nDo",
+      "createdAt": "2026-11-27T11:53:08.900Z",
+      "updatedAt": "2026-11-27T11:53:08.900Z"
+    }
+  ],
+  "activeVersion": {
+    "versionId": "54d27db9-9510-4e93-bd8d-39dbbeeeaf41",
+    "workflowId": "3pa2cE3hB8qf7rmz",
+    "nodes": [
+      {
+        "id": "bff057ca-814c-46f6-9736-948a83ad3958",
+        "name": "Entrada",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "passthrough"
+        }
+      },
+      {
+        "id": "c91c3d0c-9217-4484-b37a-dfed0cb6c8d8",
+        "name": "Montar o envio",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// Caixa · Montar o envio (documento 04, itens 3.9 e 3.11; ADR 0006): transforma a saída do núcleo nas chamadas à\n// API do Chatwoot, feitas com o token do robô de atendimento. Homologação e autônomo: a resposta vai como mensagem, no\n// número de mensagens dos parâmetros, hoje uma só, com os parágrafos separados por linha em branco; com mais de uma, uma\n// por parágrafo, e o excedente junto na última. Copiloto: a resposta vai como nota privada, para a equipe enviar, editar ou\n// descartar, e a conversa é aberta, para aparecer à equipe. Com transferência, a conversa é atribuída à equipe\n// indicada, se houver, e aberta, o que a tira do robô, e uma nota privada registra o motivo.\n// Versão 0.3, de 27/11/2026: só o comentário, com o número de mensagens dos parâmetros, que passou a uma, porque cada\n// mensagem conta na cobrança do WhatsApp (documento 08, item 43.6).\n// Versão 0.2, de 27/11/2026: robô de atendimento no lugar do usuário próprio do assistente, sem desfazer atribuição,\n// porque o robô não é atribuído à conversa, e abertura da conversa no copiloto (documento 08, item 42).\n// Versão 0.1, de 27/11/2026.\nconst e = $input.first().json;\nconst caixa = e.caixa;\nconst base = String(caixa.endereco_da_api).replace(/\\/+$/, '') + '/api/v1/accounts/' + caixa.conta_id + '/conversations/' + e.conversa_id;\nconst chamadas = [];\nconst resposta = String(e.resposta || '').trim();\nif (resposta && !['ocupada', 'sem_mensagens', 'silencioso'].includes(e.resultado)) {\n  if (caixa.modo === 'copiloto') {\n    chamadas.push({ metodo: 'POST', url: base + '/messages', corpo: { content: 'Sugestão do assistente:\\n\\n' + resposta, message_type: 'outgoing', private: true } });\n  } else {\n    const partes = resposta.split(/\\n\\s*\\n/).map((x) => x.trim()).filter(Boolean);\n    const limite = Math.max(1, Number(caixa.mensagens_por_resposta) || 3);\n    const juntas = partes.length > limite ? [...partes.slice(0, limite - 1), partes.slice(limite - 1).join('\\n\\n')] : partes;\n    for (const parte of juntas) chamadas.push({ metodo: 'POST', url: base + '/messages', corpo: { content: parte, message_type: 'outgoing', private: false } });\n  }\n}\nconst transferir = e.transferida && ['enviado', 'transferido', 'barrado', 'degradado'].includes(e.resultado);\nif (!transferir && caixa.modo === 'copiloto' && chamadas.length) {\n  chamadas.push({ metodo: 'POST', url: base + '/toggle_status', corpo: { status: 'open' } });\n}\nif (transferir) {\n  if (caixa.equipe_da_transferencia_id != null) chamadas.push({ metodo: 'POST', url: base + '/assignments', corpo: { team_id: Number(caixa.equipe_da_transferencia_id) } });\n  chamadas.push({ metodo: 'POST', url: base + '/toggle_status', corpo: { status: 'open' } });\n  const motivos = (e.motivos || []).length ? ' Motivos: ' + e.motivos.join('; ') + '.' : '';\n  chamadas.push({ metodo: 'POST', url: base + '/messages', corpo: { content: 'Conversa transferida pelo assistente (resultado do turno: ' + e.resultado + ').' + motivos, message_type: 'outgoing', private: true } });\n}\nreturn chamadas.map((c, i) => ({ json: { ordem: i + 1, ...c } }));\n"
+        }
+      },
+      {
+        "id": "b97ecd36-7937-4660-94bf-cdd21e3fa13c",
+        "name": "Chamar o Chatwoot",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          440,
+          0
+        ],
+        "parameters": {
+          "method": "={{ $json.metodo }}",
+          "url": "={{ $json.url }}",
+          "authentication": "genericCredentialType",
+          "genericAuthType": "httpHeaderAuth",
+          "sendBody": true,
+          "contentType": "json",
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify($json.corpo) }}",
+          "options": {
+            "timeout": 20000,
+            "batching": {
+              "batch": {
+                "batchSize": 1,
+                "batchInterval": 300
+              }
+            }
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
+        "onError": "continueRegularOutput",
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "JIcHRPIKgaEXxhDq",
+            "name": "Chatwoot - Assistente"
+          }
+        }
+      },
+      {
+        "id": "90288b99-b10e-442f-9fc8-bece0a72a033",
+        "name": "Resumo do envio",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          660,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "// Caixa · Resumo do envio: quantas chamadas ao Chatwoot deram certo; nenhum conteúdo da conversa.\n// Versão 0.1, de 27/11/2026.\nconst saidas = $input.all();\nconst falhas = saidas.filter((s) => s.json.error).map((s) => String(s.json.error.message || s.json.error).slice(0, 200));\nreturn [{ json: { chamadas: saidas.length, falhas: falhas.length, motivos_das_falhas: falhas } }];\n"
+        }
+      },
+      {
+        "id": "3b8082d2-5baa-44c1-a42e-2c45b366e6a0",
+        "name": "Sticky Note 62a31baa",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          -32,
+          -96
+        ],
+        "parameters": {
+          "content": "## REC · Envio · Caixa\n\nPublica na conversa do Chatwoot a resposta do núcleo: mensagem em até três partes, ou nota privada no modo copiloto, e, com transferência, a atribuição à equipe e a nota do motivo (documento 04, item 3.11). Chamado só pelo REC · Entrada · Caixa. Gerado por agente/n8n/montar-caixa.js; não editar à mão.",
+          "color": 4,
+          "width": 384,
+          "height": 224
+        }
+      }
+    ],
+    "connections": {
+      "Entrada": {
+        "main": [
+          [
+            {
+              "node": "Montar o envio",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Montar o envio": {
+        "main": [
+          [
+            {
+              "node": "Chamar o Chatwoot",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Chamar o Chatwoot": {
+        "main": [
+          [
+            {
+              "node": "Resumo do envio",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Fábio Schramm (via MCP)",
+    "name": "Comentário com uma mensagem por resposta",
+    "description": "Updated nodes: Montar o envio",
+    "autosaved": false,
+    "createdAt": "2026-11-27T16:23:31.969Z",
+    "updatedAt": "2026-11-27T16:23:31.969Z"
+  }
+}
