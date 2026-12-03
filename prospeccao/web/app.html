@@ -197,6 +197,25 @@
   </main>
 </section>
 
+<!-- ══════════════ A LISTA EM TELA CHEIA ══════════════ -->
+<!-- Fora do <main>, e fora de #corpo-listas: a atualização automática
+     reconstrói aquele pedaço de 10 em 10 segundos, e era isso que fechava a
+     lista sozinha enquanto a pessoa lia. Aqui ela não alcança. -->
+<section id="painel" class="painel" hidden aria-modal="true" role="dialog">
+  <header class="painel-topo">
+    <h2 id="painel-titulo"></h2>
+    <span class="dica" id="painel-conta"></span>
+    <input id="painel-busca" type="text" placeholder="procurar nesta lista…"
+           autocomplete="off">
+    <button class="b b-fantasma b-pequeno" id="painel-colunas" type="button">
+      Mostrar todas as colunas</button>
+    <button class="painel-fechar" id="painel-fechar" type="button"
+            aria-label="fechar">&times;</button>
+  </header>
+  <div class="painel-corpo" id="painel-corpo"></div>
+  <footer class="painel-rodape" id="painel-rodape"></footer>
+</section>
+
 <script>
 (function () {
   "use strict";
@@ -981,7 +1000,9 @@
       clearTimeout(relogio);
       // 10s: a ponte empurra andamento a cada 15s, então mais lento que
       // isso faria a barra andar aos saltos grandes.
-      if (andando && !E("pg-listas").hidden) relogio = setTimeout(carregarListas, 10000);
+      if (andando && !E("pg-listas").hidden && E("painel").hidden) {
+        relogio = setTimeout(carregarListas, 10000);
+      }
     }).catch(function (e) {
       alvo.innerHTML = "<div class='cartao'><div class='aviso aviso-erro' style='margin-top:0'>"
         + esc((e && e.message) || "não consegui carregar") + "</div>"
@@ -1101,148 +1122,106 @@
       liga();
       return;
     }
-    var h = "";
-    ps.forEach(function (p) {
-      h += "<div class='cartao'>";
-      h += "<div style='display:flex;align-items:center;gap:12px;flex-wrap:wrap'>";
-      h += "<h2>" + esc(p.cliente || "sem cliente") + "</h2>" + pilula(p.status);
-      h += "<span class='dica num' style='margin-left:auto'>" + quando(p.criado_em) + "</span></div>";
-      h += "<p class='dica' style='margin:8px 0 14px'>" + descreve(p)
-         + " · <span class='num'>" + (p.total || 0) + "</span> empresas</p>";
-      if (p.motivo) {
-        // Pedido que ainda vai rodar não está com ERRO, está esperando. Em
-        // vermelho, a pessoa acha que perdeu a lista; o que ela precisa saber
-        // é por que a barra não anda.
-        var esperando = (p.status === "pendente" || p.status === "em_curso"
-                         || p.status === "pausado");
-        h += "<div class='aviso " + (esperando ? "aviso-atencao" : "aviso-erro")
-           + "' style='margin-top:0'>" + esc(p.motivo) + "</div>";
-      }
+    if (alvo.firstElementChild && !alvo.firstElementChild.dataset.pedido) {
+      alvo.innerHTML = "";          // tira o esqueleto ou o erro anterior
+    }
 
-      var ls = p.listas || [];
-      if (ls.length) {
-        h += esgotamento(ls, p);
-        // Uma linha por LISTA, não por arquivo: xlsx e csv da mesma fatia
-        // são o mesmo conteúdo em dois formatos.
-        var porFatia = {};
-        ls.forEach(function (L) {
-          (porFatia[L.fatia] = porFatia[L.fatia] || []).push(L);
-        });
-        Object.keys(porFatia).sort(function (x, y) { return x - y; })
-          .forEach(function (n) {
-            var arqs = porFatia[n];
-            var csv = arqs.filter(function (L) { return L.formato === "csv"; })[0];
-            h += "<div style='margin-bottom:10px'>";
-            h += "<div style='display:flex;gap:9px;flex-wrap:wrap;align-items:center'>";
-            h += "<strong style='font-size:13px'>Lista " + (+n) + "</strong>"
-               + "<span class='dica num'>" + (+arqs[0].empresas || 0) + " empresas</span>";
-            // O "importar" é a mesma lista no layout de oito colunas que
-            // entra direto na ferramenta do cliente. O rótulo diz para que
-            // serve, não qual é a extensão.
-            var ROTULO = { importar: "PARA IMPORTAR" };
-            arqs.forEach(function (L) {
-              var f = String(L.formato);
-              h += "<a class='b b-fantasma b-pequeno' href='" + BAIXAR
-                 + encodeURIComponent(L.chave) + "'>&darr; "
-                 + esc(ROTULO[f] || f.toUpperCase()) + "</a>";
-            });
-            h += "</div>";
-            if (csv) {
-              h += "<button class='abrir' data-ver='" + esc(csv.chave) + "'"
-                 + " aria-expanded='false'><span class='seta'>&#9654;</span>"
-                 + "Ver as empresas desta lista"
-                 + "<span class='quantas num'>" + (+arqs[0].empresas || 0) + "</span></button>";
-              h += "<div class='gaveta' id='g-" + esc(csv.chave) + "' hidden></div>";
-            }
-            h += "</div>";
-          });
+    // Um cartão por pedido, atualizado NO LUGAR. Reconstruir a lista inteira
+    // a cada 10 segundos era o que apagava tudo que estivesse aberto e fazia
+    // a página pular enquanto a pessoa lia.
+    var vistos = {};
+    ps.forEach(function (p, i) {
+      vistos[p.pedido_id] = 1;
+      var c = alvo.querySelector("[data-pedido='" + p.pedido_id + "']");
+      if (!c) {
+        c = document.createElement("div");
+        c.className = "cartao";
+        c.dataset.pedido = p.pedido_id;
       }
-      if (p.status === "em_curso" || p.status === "pendente"
-          || p.status === "pausado") {
-        h += progresso(p);
-        h += "<button class='b-texto' style='padding:6px 0;font-size:13px'"
-           + " data-cancelar='" + esc(p.pedido_id) + "'>Cancelar o que falta</button>";
-      } else if (p.status === "cancelando") {
-        h += "<div class='dica'>Cancelando. A lista que já está sendo gerada"
-           + " termina — matá-la no meio jogaria fora as consultas já feitas.</div>";
-      } else if (!ls.length && p.status === "pronto") {
-        h += "<div class='dica'>As listas deste pedido expiraram — o arquivo"
-           + " fica sete dias no servidor. Peça de novo para gerar outras.</div>";
-      }
-      h += "</div>";
+      var h = corpoDoCartao(p);
+      // Só mexe no DOM se algo mudou de verdade. Sem isto, cada volta do
+      // relógio recriava o cartão e levava junto o foco e a rolagem.
+      if (c._html !== h) { c.innerHTML = h; c._html = h; }
+      if (alvo.children[i] !== c) alvo.insertBefore(c, alvo.children[i] || null);
     });
-    alvo.innerHTML = h;
+    Array.prototype.slice.call(alvo.children).forEach(function (c) {
+      if (c.dataset.pedido && !vistos[c.dataset.pedido]) c.remove();
+    });
+
     liga();
     ligaAberturas();
     ligaCancelar();
   }
 
-  // ───────── abrir a lista dentro do cartão ─────────
-  // O que aparece aqui é o MESMO arquivo que a pessoa baixa, lido do n8n:
-  // não é uma segunda consulta à base, então não há como a tela mostrar uma
-  // coisa e a planilha trazer outra.
-  var aberto = {};          // chave -> html já montado, para não rebuscar
-
-  function ligaAberturas() {
-    document.querySelectorAll("[data-ver]").forEach(function (b) {
-      b.onclick = function () { alterna(b, b.dataset.ver); };
-    });
-  }
-
-  function alterna(botao, chave) {
-    var g = E("g-" + chave);
-    if (!g) return;
-    if (!g.hidden) {
-      g.hidden = true;
-      botao.setAttribute("aria-expanded", "false");
-      return;
+  function corpoDoCartao(p) {
+    var h = "";
+    h += "<div style='display:flex;align-items:center;gap:12px;flex-wrap:wrap'>";
+    h += "<h2>" + esc(p.cliente || "sem cliente") + "</h2>" + pilula(p.status);
+    h += "<span class='dica num' style='margin-left:auto'>" + quando(p.criado_em) + "</span></div>";
+    h += "<p class='dica' style='margin:8px 0 14px'>" + descreve(p)
+       + " · <span class='num'>" + (p.total || 0) + "</span> empresas</p>";
+    if (p.motivo) {
+      // Pedido que ainda vai rodar não está com ERRO, está esperando. Em
+      // vermelho, a pessoa acha que perdeu a lista; o que ela precisa saber
+      // é por que a barra não anda.
+      var esperando = (p.status === "pendente" || p.status === "em_curso"
+                       || p.status === "pausado");
+      h += "<div class='aviso " + (esperando ? "aviso-atencao" : "aviso-erro")
+         + "' style='margin-top:0'>" + esc(p.motivo) + "</div>";
     }
-    g.hidden = false;
-    botao.setAttribute("aria-expanded", "true");
-    if (aberto[chave]) { g.innerHTML = aberto[chave]; return; }
 
-    g.innerHTML = "<div class='esq' style='width:70%'></div>"
-                + "<div class='esq' style='width:85%;margin-top:8px'></div>"
-                + "<div class='esq' style='width:60%;margin-top:8px'></div>";
-    chamar("lista", { chave: chave }).then(function (r) {
-      aberto[chave] = tabelaDaLista(r);
-      g.innerHTML = aberto[chave];
-    }).catch(function (e) {
-      g.innerHTML = "<div class='aviso aviso-erro' style='margin-top:0'>"
-                  + esc((e && e.message) || "não consegui abrir a lista") + "</div>";
-    });
-  }
-
-  function tabelaDaLista(r) {
-    var cols = r.colunas || [];
-    var linhas = r.linhas || [];
-    if (!linhas.length) {
-      return "<div class='aviso aviso-info' style='margin-top:0'>"
-           + "Esta lista está vazia.</div>";
-    }
-    var iMarca = cols.indexOf("Já Entregue?");
-    var h = "<div class='rolo'><table><thead><tr>";
-    cols.forEach(function (c) { h += "<th>" + esc(c) + "</th>"; });
-    h += "</tr></thead><tbody>";
-    linhas.forEach(function (l) {
-      var rep = iMarca >= 0 && String(l[iMarca] || "").toUpperCase() === "SIM";
-      h += "<tr" + (rep ? " class='repetida'" : "") + ">";
-      l.forEach(function (v, i) {
-        var t = String(v == null ? "" : v);
-        var num = i === 0 ? " num" : "";
-        // title com o valor inteiro: a célula corta, o dado não se perde
-        h += "<td class='" + (t ? "" : "vazio") + num + "'"
-           + (t ? " title='" + esc(t) + "'" : "") + ">"
-           + (t ? esc(t) : "—") + "</td>";
+    var ls = p.listas || [];
+    if (ls.length) {
+      h += esgotamento(ls, p);
+      // Uma linha por LISTA, não por arquivo: os três formatos da mesma
+      // fatia são o mesmo conteúdo.
+      var porFatia = {};
+      ls.forEach(function (L) {
+        (porFatia[L.fatia] = porFatia[L.fatia] || []).push(L);
       });
-      h += "</tr>";
-    });
-    h += "</tbody></table></div>";
-    h += "<div class='dica' style='margin-top:8px'>"
-       + "<span class='num'>" + linhas.length + "</span> empresas · "
-       + esc(String(cols.length)) + " colunas aqui, " + "as 61 na planilha baixada."
-       + (iMarca >= 0 ? " As linhas em verde já tinham ido para este cliente." : "")
-       + "</div>";
+      var ns = Object.keys(porFatia).sort(function (x, y) { return x - y; });
+      ns.forEach(function (n) {
+        var arqs = porFatia[n];
+        var csv = arqs.filter(function (L) { return L.formato === "csv"; })[0];
+        var qtd = +arqs[0].empresas || 0;
+        // O "importar" é a mesma lista no layout de oito colunas que entra
+        // direto na ferramenta do cliente. O rótulo diz para que serve, não
+        // qual é a extensão.
+        var ROTULO = { importar: "PARA IMPORTAR" };
+        var baixar = "";
+        arqs.forEach(function (L) {
+          var f = String(L.formato);
+          baixar += "<a class='b b-fantasma b-pequeno' href='" + BAIXAR
+                 + encodeURIComponent(L.chave) + "'>&darr; "
+                 + esc(ROTULO[f] || f.toUpperCase()) + "</a>";
+        });
+
+        h += "<div style='display:flex;gap:9px;flex-wrap:wrap;align-items:center;"
+           + "margin-bottom:10px'>";
+        h += "<strong style='font-size:13px'>Lista " + (+n) + "</strong>"
+           + "<span class='dica num'>" + qtd + " empresas</span>";
+        if (csv) {
+          var titulo = (p.cliente || "sem cliente")
+                     + " · Lista " + (+n) + (ns.length > 1 ? " de " + ns.length : "");
+          h += "<button class='b b-primario b-pequeno' data-ver='" + esc(csv.chave)
+             + "' data-titulo='" + esc(titulo) + "'"
+             + " data-baixar='" + esc(baixar) + "'>Ver as empresas</button>";
+        }
+        h += baixar + "</div>";
+      });
+    }
+    if (p.status === "em_curso" || p.status === "pendente"
+        || p.status === "pausado") {
+      h += progresso(p);
+      h += "<button class='b-texto' style='padding:6px 0;font-size:13px'"
+         + " data-cancelar='" + esc(p.pedido_id) + "'>Cancelar o que falta</button>";
+    } else if (p.status === "cancelando") {
+      h += "<div class='dica'>Cancelando. A lista que já está sendo gerada"
+         + " termina — matá-la no meio jogaria fora as consultas já feitas.</div>";
+    } else if (!ls.length && p.status === "pronto") {
+      h += "<div class='dica'>As listas deste pedido expiraram — o arquivo"
+         + " fica sete dias no servidor. Peça de novo para gerar outras.</div>";
+    }
     return h;
   }
 
@@ -1271,6 +1250,126 @@
     d.className = "aviso aviso-erro";
     d.textContent = msg;
     perto.parentNode.insertBefore(d, perto.nextSibling);
+  }
+
+  // ───────── a lista em tela cheia ─────────
+  // O que aparece aqui é o MESMO arquivo que a pessoa baixa, lido do n8n:
+  // não é uma segunda consulta à base, então não há como a tela mostrar uma
+  // coisa e a planilha trazer outra.
+  var cacheLista = {};                 // chave -> resposta, para não rebuscar
+  var painelAberto = null;
+
+  // Seis colunas bastam para mostrar a lista a alguém. As outras cinco ficam
+  // atrás do botão — com as onze, a tabela fica 1.571 px de largura e não
+  // cabe em notebook nenhum.
+  var COLUNAS_BASE = ["CNPJ", "Razão Social", "Cidade", "Estado",
+                      "Contatos", "E-mail"];
+
+  function ligaAberturas() {
+    document.querySelectorAll("[data-ver]").forEach(function (b) {
+      b.onclick = function () {
+        abrePainel(b.dataset.ver, b.dataset.titulo || "", b.dataset.baixar || "");
+      };
+    });
+  }
+
+  function abrePainel(chave, titulo, baixar) {
+    painelAberto = chave;
+    E("painel-titulo").textContent = titulo;
+    E("painel-conta").textContent = "";
+    E("painel-busca").value = "";
+    E("painel").classList.remove("todas");
+    E("painel-colunas").textContent = "Mostrar todas as colunas";
+    E("painel-rodape").innerHTML = baixar;
+    E("painel").hidden = false;
+    document.body.style.overflow = "hidden";   // a página de trás não rola
+    E("painel-busca").focus();
+    // Nada se mexe enquanto alguém lê: a atualização automática só volta ao
+    // fechar. Era ela que reconstruía o cartão e fechava a lista sozinha.
+    clearTimeout(relogio);
+
+    if (cacheLista[chave]) return desenhaPainel(cacheLista[chave]);
+    E("painel-corpo").innerHTML =
+      "<div style='padding:28px'><div class='esq' style='width:70%'></div>"
+      + "<div class='esq' style='width:85%;margin-top:10px'></div>"
+      + "<div class='esq' style='width:60%;margin-top:10px'></div></div>";
+    chamar("lista", { chave: chave }).then(function (r) {
+      cacheLista[chave] = r;
+      if (painelAberto === chave) desenhaPainel(r);
+    }).catch(function (e) {
+      E("painel-corpo").innerHTML = "<div style='padding:28px'>"
+        + "<div class='aviso aviso-erro' style='margin-top:0'>"
+        + esc((e && e.message) || "não consegui abrir a lista") + "</div></div>";
+    });
+  }
+
+  function fechaPainel() {
+    E("painel").hidden = true;
+    painelAberto = null;
+    document.body.style.overflow = "";
+    carregarListas();            // põe a tela em dia e religa a atualização
+  }
+
+  E("painel-fechar").addEventListener("click", fechaPainel);
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && !E("painel").hidden) fechaPainel();
+  });
+  E("painel-colunas").addEventListener("click", function () {
+    var todas = E("painel").classList.toggle("todas");
+    this.textContent = todas ? "Mostrar só o essencial" : "Mostrar todas as colunas";
+  });
+  E("painel-busca").addEventListener("input", filtraPainel);
+
+  function desenhaPainel(r) {
+    var cols = r.colunas || [], linhas = r.linhas || [];
+    if (!linhas.length) {
+      E("painel-corpo").innerHTML = "<div style='padding:28px'>"
+        + "<div class='aviso aviso-info' style='margin-top:0'>Esta lista está"
+        + " vazia.</div></div>";
+      return;
+    }
+    var iMarca = cols.indexOf("Já Entregue?");
+    var extra = cols.map(function (c) { return COLUNAS_BASE.indexOf(c) < 0; });
+
+    var h = "<table><thead><tr>";
+    cols.forEach(function (c, i) {
+      h += "<th" + (extra[i] ? " class='extra'" : "") + ">" + esc(c) + "</th>";
+    });
+    h += "</tr></thead><tbody>";
+    linhas.forEach(function (l) {
+      var rep = iMarca >= 0 && String(l[iMarca] || "").toUpperCase() === "SIM";
+      h += "<tr" + (rep ? " class='repetida'" : "") + ">";
+      l.forEach(function (v, i) {
+        var t = String(v == null ? "" : v);
+        h += "<td class='" + (extra[i] ? "extra " : "") + (t ? "" : "vazio")
+           + "'" + (t ? " title='" + esc(t) + "'" : "") + ">"
+           + (t ? esc(t) : "—") + "</td>";
+      });
+      h += "</tr>";
+    });
+    E("painel-corpo").innerHTML = h + "</tbody></table>";
+    // Guardado à parte: a busca reescreve o contador a cada tecla, e a nota
+    // das repetidas sumia junto.
+    var repetidas = iMarca < 0 ? 0 : linhas.filter(function (l) {
+      return String(l[iMarca] || "").toUpperCase() === "SIM";
+    }).length;
+    E("painel-conta").dataset.nota = repetidas
+      ? " · " + repetidas + " em verde já tinham ido para este cliente" : "";
+    filtraPainel();
+  }
+
+  function filtraPainel() {
+    var q = semAcento(E("painel-busca").value.trim());
+    var trs = E("painel-corpo").querySelectorAll("tbody tr");
+    var achou = 0;
+    trs.forEach(function (tr) {
+      var ok = !q || semAcento(tr.textContent).indexOf(q) >= 0;
+      tr.hidden = !ok;
+      achou += ok;
+    });
+    var el = E("painel-conta");
+    el.textContent = (q ? achou + " de " + trs.length : trs.length) + " empresas"
+                   + (el.dataset.nota || "");
   }
 
   // ───────── entregues ─────────

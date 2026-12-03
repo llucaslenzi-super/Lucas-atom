@@ -368,6 +368,36 @@ h2 {
   .barra.indefinida > i { animation: none; width: 100%; opacity: .45; }
 }
 
+/* ---------- barra de progresso ---------- */
+/* Determinada quando a VM já disse quantas empresas andou; indeterminada
+   enquanto ninguém começou — fingir uma fração que não existe é pior que
+   assumir que não se sabe. */
+.barra {
+  height: 7px;
+  border-radius: var(--r-pil);
+  background: var(--ice-deep);
+  overflow: hidden;
+  margin: 4px 0 10px;
+}
+.barra > i {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pil);
+  background: linear-gradient(90deg, var(--peri), var(--mint));
+  transition: width .6s ease;
+}
+.barra.indefinida > i {
+  width: 38%;
+  animation: vaievem 1.5s ease-in-out infinite;
+}
+@keyframes vaievem {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .barra.indefinida > i { animation: none; width: 100%; opacity: .45; }
+}
+
 /* ---------- lista aberta dentro do cartão ---------- */
 .abrir {
   width: 100%;
@@ -534,3 +564,90 @@ h2 {
 .pil-sel .cod { min-width: 0; color: var(--peri); font-weight: 700; }
 .lista-op .op.filha .rot { padding-left: 0; }
 .lista-op .op.filha .cod { padding-left: 14px; min-width: 76px; }
+
+/* ---------- a lista em tela cheia ---------- */
+/* Fora do pedaço que a atualização automática reconstrói: assim ela não
+   tem como fechar sozinha, que era o defeito. E uma rolagem só — antes
+   eram três brigando, a da página mais as duas da tabela, e o cliente via
+   10% da lista de cada vez. */
+.painel {
+  position: fixed; inset: 0; z-index: 60;
+  background: var(--superficie);
+  display: flex; flex-direction: column;
+}
+.painel-topo {
+  flex-shrink: 0;
+  background: var(--navy); color: #fff;
+  padding: 14px 20px;
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+}
+.painel-topo h2 { color: #fff; font-size: 16px; }
+.painel-topo .dica { color: rgba(255,255,255,.7); }
+.painel-topo input {
+  font: inherit; font-size: 14px;
+  padding: 8px 13px; min-width: 200px;
+  border: 1px solid rgba(255,255,255,.28);
+  border-radius: var(--r-sm);
+  background: rgba(255,255,255,.1); color: #fff;
+}
+.painel-topo input::placeholder { color: rgba(255,255,255,.6); }
+.painel-topo input:focus {
+  outline: none; border-color: var(--mint); background: rgba(255,255,255,.16);
+}
+.painel-topo .b { border-color: rgba(255,255,255,.3); }
+.painel-fechar {
+  margin-left: auto;
+  background: rgba(255,255,255,.14); color: #fff;
+  border: 0; border-radius: var(--r-sm);
+  width: 38px; height: 38px; font-size: 20px; line-height: 1; cursor: pointer;
+}
+.painel-fechar:hover { background: rgba(255,255,255,.26); }
+
+.painel-corpo { flex: 1; overflow: auto; }
+.painel table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.painel th {
+  position: sticky; top: 0; z-index: 2;
+  background: var(--ice);
+  text-align: left; font-weight: 600; font-size: 11px;
+  letter-spacing: .04em; text-transform: uppercase; color: var(--cinza);
+  padding: 10px 14px; white-space: nowrap;
+  border-bottom: 1px solid var(--borda);
+}
+.painel td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--borda);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: 320px;
+}
+/* A primeira coluna fica grudada: rolando para a direita, sem isso some de
+   vista de quem é a linha que se está lendo. */
+.painel th:first-child, .painel td:first-child {
+  position: sticky; left: 0; z-index: 1;
+  background: var(--superficie);
+  font-variant-numeric: tabular-nums;
+  box-shadow: 1px 0 0 var(--borda);
+}
+.painel th:first-child { z-index: 3; background: var(--ice); }
+.painel tbody tr:hover td { background: var(--ice); }
+.painel tbody tr:hover td:first-child { background: var(--ice); }
+.painel tr.repetida td { background: color-mix(in srgb, var(--mint) 22%, transparent); }
+.painel tr.repetida td:first-child { background: color-mix(in srgb, var(--mint) 30%, #fff); }
+.painel .vazio { color: #b5bad0; }
+
+/* Seis colunas por padrão. As outras cinco só com "mostrar todas" — assim a
+   tabela cabe sem rolagem horizontal na maioria das telas. */
+.painel .extra { display: none; }
+.painel.todas .extra { display: table-cell; }
+
+.painel-rodape {
+  flex-shrink: 0;
+  padding: 10px 20px;
+  border-top: 1px solid var(--borda);
+  background: var(--ice);
+  font-size: 13px; color: var(--cinza);
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .painel-topo { padding: 12px 14px; gap: 10px; }
+  .painel td, .painel th { padding: 9px 10px; max-width: 200px; }
+}
