@@ -102,6 +102,26 @@ def test_cada_pagina_fala_com_os_webhooks_dela():
         assert '"%s.senha"' % cfg["slug"] in pagina
 
 
+def test_wordmark_de_outra_proporcao_ganha_medida_propria():
+    """
+    O estilo.css fixa largura E altura do wordmark na proporção da marca
+    original. Sem o bloco de medida, uma marca mais larga entra
+    encaixotada no meio da caixa da outra, menor do que cabe.
+    """
+    for m in TODAS:
+        cfg = marcas.MARCAS[m]
+        if not cfg["wordmark"]:
+            continue
+        propria = abs(cfg["wordmark_proporcao"]
+                      - marcas.MARCAS[ORIGINAL]["wordmark_proporcao"]) > 0.01
+        pagina = montar(m)
+        tem = "medida do wordmark desta marca" in pagina
+        assert tem == propria, m
+        if propria:
+            alt = round(272 / cfg["wordmark_proporcao"])
+            assert ".marca.grande  { width: 272px; height: %dpx; }" % alt in pagina
+
+
 def test_a_pagina_da_original_nao_muda():
     """
     A prova de que pendurar uma marca nova não mexeu na que está no ar: a

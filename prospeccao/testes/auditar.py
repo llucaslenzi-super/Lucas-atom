@@ -124,9 +124,12 @@ SABOTAGENS += [
     ("ordem volta a ignorar quem ja foi entregue", "buscar",
      'ORDEM_MARCADA = "ja_entregue, cnpj"', 'ORDEM_MARCADA = "cnpj"'),
     # Fechar o pedido no n8n volta a ser tiro unico: cartao gira para sempre.
+    # O fechamento conferido a cada pulso. Sem o `fechado_em IS NULL` ele
+    # volta a ser tiro único por entrega: um PATCH que falhe deixa o cartão
+    # "em curso" para sempre na tela do cliente.
     ("fechamento do pedido volta a ser tiro unico", "servico/ponte",
-     '''            "WHERE status NOT IN ('pendente','executando') "''',
-     '''            "WHERE status IS NULL "'''),
+     '            "  AND chave_idem IS NOT NULL AND fechado_em IS NULL",',
+     '            "  AND chave_idem IS NOT NULL AND 1=0",'),
     ("marca como fechado antes de o n8n aceitar", "servico/ponte",
      '    marcar_pedido(linha_n8n, status=p["status"], motivo=p["motivo"] or "")\n'
      "    # S\u00f3 depois de o n8n aceitar",
@@ -145,8 +148,14 @@ SABOTAGENS += [
      "\"SELECT COALESCE(SUM(processadas), 0) andadas,\"",
      "\"SELECT COALESCE(SUM(leads), 0) andadas,\""),
     ("pulso de andamento bate tambem em pedido terminado", "servico/ponte",
-     "        \"WHERE status IN ('pendente','executando') \"",
-     "        \"WHERE status IS NOT NULL \""),
+     '        f"WHERE status IN ({\',\'.join(\'?\' * len(EM_ANDAMENTO))}) "\n'
+     '        "  AND chave_idem IS NOT NULL", EM_ANDAMENTO).fetchall()',
+     '        "  WHERE chave_idem IS NOT NULL").fetchall()'),
+    # O defeito original: `pausado` tratado como estado final. O pedido
+    # entregava 114 empresas e continuava mostrando "pausado" na tela.
+    ("pausado volta a ser estado final", "servico/ponte",
+     'EM_ANDAMENTO = ("pendente", "executando", "pausado")',
+     'EM_ANDAMENTO = ("pendente", "executando")'),
     # A contagem de repetidas, da planilha ate a tela.
     ("worker volta a jogar fora a contagem de repetidas", "servico/worker",
      "leads=len(leads), repetidas=repetidas,", "leads=len(leads), repetidas=0,"),
@@ -176,6 +185,34 @@ SABOTAGENS += [
      "PERMANENTES = ()"),
 ]
 
+# A camada de marca. O que ela protege quebra EM SILÊNCIO e só aparece na
+# frente do cliente: a tela de uma marca com a chave, a senha, a tela ou os
+# pedidos de outra, ou um texto que ninguém mediu e ninguém lê.
+SABOTAGENS += [
+    ("marca nova usa a chave de navegador da original", "marcas",
+     '"slug": "andritex",', '"slug": "missner",'),
+    ("as duas marcas servem a MESMA tela", "marcas",
+     '"slug_ui": "app-andritex",', '"slug_ui": "app",'),
+    ("marca nova sem prefixo: rouba empresas da original", "marcas",
+     '"prefixo_cliente": "andritex:",', '"prefixo_cliente": "",'),
+    # O ciano do símbolo é lindo e dá 2,2:1 sobre branco. Em texto pequeno
+    # é ilegível, e foi por isso que o --peri saiu escurecido.
+    ("acento da marca volta a ser o ciano cru do logotipo", "marcas",
+     '"--peri":      "#1f7a93",', '"--peri":      "#4fb0c8",'),
+    ("tela da marca nova aponta para a API da original", "web/montar",
+     '(\'"/prospeccao-api"\',       \'"/{caminho}-api"\',       1),',
+     '(\'"/prospeccao-api"\',       \'"/prospeccao-api"\',      1),'),
+    ("wordmark de outra proporção entra encaixotado", "web/montar",
+     "        if abs(prop - MARCAS[ORIGINAL][\"wordmark_proporcao\"]) > 0.01:",
+     "        if False:"),
+]
+
+
+def _arquivo(mod):
+    """`servico/ponte` e `marcas` vêm da raiz; `colunas` e os outros, de cnpj/."""
+    direto = RAIZ / f"{mod}.py"
+    return direto if "/" in mod or direto.exists() else RAIZ / "cnpj" / f"{mod}.py"
+
 
 def _limpar_bytecode():
     """Sem isso a auditoria se contamina: o .pyc da rodada anterior sobrevive."""
@@ -192,8 +229,7 @@ def _suite_falha() -> bool:
 
 
 def main() -> int:
-    arquivos = {m: (RAIZ / f"{m}.py" if "/" in m else RAIZ / "cnpj" / f"{m}.py")
-                for _, m, _, _ in SABOTAGENS}
+    arquivos = {m: _arquivo(m) for _, m, _, _ in SABOTAGENS}
     original = {m: p.read_text() for m, p in arquivos.items()}
 
     if _suite_falha():
