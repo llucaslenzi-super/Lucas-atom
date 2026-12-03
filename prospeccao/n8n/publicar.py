@@ -388,6 +388,16 @@ const limpa = function (nome) {
   return $(nome).all().map(function (i) { return i.json; })
                 .filter(function (x) { return x && x.id !== undefined; });
 };
+// O prefixo da marca é chave interna, não nome de cliente: ele existe para
+// separar o registro de "entregou, não volta", que é por nome e é dividido
+// entre as marcas. Na tela ele sai — o cliente escreveu "Auditoria", não
+// "andritex:Auditoria". Corte por posição, não por regex: com prefixo
+// vazio, que é o caso da marca original, isto é comprovadamente nada.
+const PREFIXO = "__PREFIXO_DA_MARCA__";
+const semPrefixo = function (c) {
+  c = String(c || '');
+  return (PREFIXO && c.indexOf(PREFIXO) === 0) ? c.slice(PREFIXO.length) : c;
+};
 if (r.acao === 'entrar') return [{ json: { ok: true } }];
 
 if (r.acao === 'lista') {
@@ -457,7 +467,7 @@ const pedidos = limpa('Lê pedidos').filter(function (p) { return p.pedido_id; }
   .map(function (p) {
     // planilha_b64 NÃO sai daqui: é a entrada, pode ter megabytes, e a tela
     // não tem o que fazer com ela.
-    return { pedido_id: p.pedido_id, cliente: p.cliente, status: p.status,
+    return { pedido_id: p.pedido_id, cliente: semPrefixo(p.cliente), status: p.status,
              filtro: p.filtro, total: Number(p.total || 0), motivo: p.motivo,
              planilha_nome: p.planilha_nome, criado_em: p.criado_em,
              // andamento ao vivo, empurrado pela ponte a cada 15s
@@ -522,7 +532,8 @@ apiwf = {
    le("Lê arquivo", ARQUIVOS,
       [{"keyName": "chave", "condition": "eq",
         "keyValue": "={{ $('Roteia').first().json.chave }}"}], [1568, 0], True),
-   codigo("Monta", JS_MONTA, [1792, 0]),
+   codigo("Monta", JS_MONTA.replace("__PREFIXO_DA_MARCA__",
+                                    M["prefixo_cliente"]), [1792, 0]),
    responde("Responde", "={{ $json }}", [2016, 0]),
    responde("Negado", "={{ { erro: $json.erro } }}", [672, 120],
             "={{ $json.http || 401 }}"),
