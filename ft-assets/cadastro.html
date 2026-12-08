@@ -87,6 +87,10 @@
   .rod-row{display:flex;gap:12px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
   .rod-img{width:44px;height:44px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:#faf8f3;padding:5px}
   .rod-f{flex:1;min-width:180px}
+  .hint{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.35}
+  .note{font-size:12px;border-radius:8px;padding:8px 10px;margin-top:8px;background:#faf0d9;border:1px solid #ecd9a6;color:#6b4e0e}
+  .note.info{background:#f0eee9;border-color:var(--line);color:var(--ink)}
+  details.cl{margin-top:8px;font-size:12px}details.cl summary{cursor:pointer;font-weight:700;color:var(--muted)}details.cl div{margin-top:4px;color:var(--muted);line-height:1.5}
   .hidden{display:none!important}
 </style>
 </head>
@@ -136,25 +140,29 @@
         <div class="sec">
           <h3>Textos da ficha <span class="saved" id="sv-txt">salvo ✓</span></h3>
           <div class="fieldrow">
-            <div class="field"><label>Nome de exibição (título)</label><input type="text" id="f_nome" placeholder="Ex.: NEO SOUL POWER"></div>
+            <div class="field"><label>Nome de exibição (título)</label><input type="text" id="f_nome" placeholder="Ex.: NEO SOUL POWER"><div class="hint">Vazio = usa a descrição do ERP. Até ~18 letras fica igual ao modelo; maior, o título é estreitado.</div></div>
             <div class="field"><label>Característica</label><input type="text" id="f_carac" placeholder="Ex.: Permanente"></div>
           </div>
           <div class="fieldrow">
             <div class="field"><label>Peso da barca (override)</label><input type="text" id="f_barca" placeholder="Ex.: 220KG"></div>
-            <div class="field"><label>Imagem principal (hero)</label><div class="cor-ctrls"><button class="btn ghost sm filebtn">📎 Anexar<input type="file" id="f_hero_file" accept="image/*"></button><span class="muted" id="f_hero_name">—</span></div></div>
+            <div class="field"><label>Imagem principal (hero)</label><div class="cor-ctrls"><button class="btn ghost sm filebtn">📎 Anexar<input type="file" id="f_hero_file" accept="image/*"></button><span class="muted" id="f_hero_name">—</span></div><div class="hint">Foto do tecido em pé (retrato). A tela reduz o arquivo sozinha.</div></div>
           </div>
-          <div class="field"><label>Sobre a malha</label><textarea id="f_sobre"></textarea></div>
+          <div class="field"><label>Sobre a malha</label><textarea id="f_sobre"></textarea><div class="hint">Cabe até 4 linhas na ficha (~300 letras). Vazio = usa <b>Observações Gerais</b> do ERP.</div></div>
         </div>
         <div class="sec">
           <h3>Benefícios</h3><div id="benList"></div><button class="btn ghost sm" id="addBenef">+ benefício</button>
+          <div class="hint">Até 5 itens curtos. Sem nenhum item = usa <b>Desc. Compacta 1</b> do ERP (itens separados por " - ").</div><div class="hint" id="erpBen"></div>
         </div>
         <div class="sec">
           <h3>Sugestões de uso</h3><div id="sugList"></div><button class="btn ghost sm" id="addSug">+ sugestão</button>
+          <div class="hint">Até 10 linhas. Sem nenhum item = usa <b>Descrição Alternativa</b> do ERP (itens separados por " - ").</div><div class="hint" id="erpSug"></div>
         </div>
         <div class="sec">
-          <h3>Cartela de cores <span class="muted" style="text-transform:none;letter-spacing:0">— vem do ERP (coleção≠1 + RGB)</span></h3>
+          <h3>Cartela de cores <span class="muted" style="text-transform:none;letter-spacing:0">— vem do ERP (somente leitura)</span></h3>
+          <div class="muted" id="cartelaResumo" style="margin-bottom:8px"></div>
           <div class="cartela" id="cartelaErp"><span class="muted">—</span></div>
-          <p class="muted" style="margin-top:6px;font-size:12px">As cores da ficha vêm do ERP. No ERP, marque <b>Coleção ≠ 1</b> e preencha o <b>RGB</b> de cada cor que deve entrar na cartela.</p>
+          <div id="cartelaAvisos"></div>
+          <div class="note info">Para uma cor entrar na ficha, no ERP: <b>1)</b> no produto → botão <b>Cores</b>, a cor fica com <b>Coleção 1 (Coleção Atual)</b>; <b>2)</b> no <b>Cadastro de Cores</b>, preencher o <b>RGB</b> (Vermelho / Verde / Azul). Cor <b>Fora de Coleção (2)</b> ou sem RGB não aparece. A ficha mostra até <b>14 cores</b>, na ordem (sequência) do ERP. O que mudar no ERP aparece aqui depois da próxima sincronização dos dados.</div>
         </div>
         <div class="sec">
           <h3>Ícones do meio</h3>
@@ -222,7 +230,9 @@
   function get(u){return fetch(u).then(function(r){return r.json();});}
   function post(p,b){return fetch(API+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.json();});}
   function fileToB64(f){return new Promise(function(res,rej){var fr=new FileReader();fr.onload=function(){var s=String(fr.result);var i=s.indexOf(',');res(i>-1?s.slice(i+1):s);};fr.onerror=rej;fr.readAsDataURL(f);});}
-  function esc(s){return String(s==null?'':s);}
+  function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  // reduz a foto no navegador antes de enviar (foto de celular tem vários MB)
+  function shrinkImage(file,maxSide,q){return new Promise(function(res,rej){var img=new Image();var url=URL.createObjectURL(file);img.onload=function(){var w=img.naturalWidth,h=img.naturalHeight;var k=Math.min(1,maxSide/Math.max(w,h));var c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);var d=c.toDataURL('image/jpeg',q);res(d.slice(d.indexOf(',')+1));};img.onerror=function(){URL.revokeObjectURL(url);rej(new Error('img'));};img.src=url;});}
   function show(v){document.querySelectorAll('.view').forEach(function(x){x.classList.remove('active');});$('view-'+v).classList.add('active');window.scrollTo(0,0);}
 
   var state={painel:[],cod:null,cores:[],cartela:[],icones:[],ficha:{},benef:[],sug:[]};
@@ -260,7 +270,7 @@
       card.innerHTML='<div class="thumb" '+thumb+'><span class="badge '+p.status+'">'+stLabel+'</span></div>'
         +'<div class="body"><div class="cod">'+esc(p.codproduto)+'</div>'
         +'<div class="desc">'+esc(p.descricao)+'</div>'
-        +'<div class="meta">'+(p.n_cores?(p.n_cores+' cores na cartela'):'sem cores')+'</div></div>';
+        +'<div class="meta">'+(Number(p.n_cores)>0?(Math.min(Number(p.n_cores),14)+' cores prontas no ERP'):'sem cor pronta no ERP')+((p.falta&&p.falta.length)?(' · falta: '+esc(p.falta.join(', '))):'')+'</div></div>';
       card.addEventListener('click', function(){ openEditor(p.codproduto); });
       grid.appendChild(card);
     });
@@ -313,6 +323,11 @@
     var barca=(pd.barca&&Number(pd.barca)>0)?Math.round(Number(pd.barca))+'KG':((pd.pesopadrao&&pd.qtdemultipla&&Number(pd.qtdemultipla)>0)?Math.round(Number(pd.pesopadrao)*Number(pd.qtdemultipla))+'KG':'—');
     var items=[['Descrição ERP',fmt(pd.descricao)],['Composição',fmt(pd.composicao)],['Largura',larg],['Gramatura',gram],['Rendimento',fmt(pd.rendimento)],['Peso médio',peso],['Barca (ERP)',barca],['Característica',fmt(pd.caracteristica)]];
     $('erpGrid').innerHTML=items.map(function(it){return '<div class="erp-item"><div class="l">'+it[0]+'</div><div class="v">'+esc(it[1])+'</div></div>';}).join('');
+    function lista(v){return String(v||'').split('-').map(function(x){return x.trim();}).filter(function(x){return x;});}
+    var ob=String(pd.observacoesgerais||'').trim(), be=lista(pd.descricaocompacta1), su=lista(pd.descricaoalternativa);
+    $('f_sobre').placeholder=ob?('Do ERP: '+ob):'(ERP sem Observações Gerais para este produto)';
+    $('erpBen').textContent=be.length?('No ERP hoje: '+be.join(' · ')):'No ERP hoje: (Desc. Compacta 1 vazia)';
+    $('erpSug').textContent=su.length?('No ERP hoje: '+su.join(' · ')):'No ERP hoje: (Descrição Alternativa vazia)';
   }
 
   function renderList(listEl,arr){
@@ -329,25 +344,33 @@
 
   $('f_hero_file').addEventListener('change',function(e){
     var f=e.target.files[0]; if(!f)return;
-    var name='hero_'+state.cod+'.'+(f.type.indexOf('png')>-1?'png':'jpg');
+    var name='hero_'+state.cod+'.jpg';
     $('f_hero_name').textContent='enviando...';
-    fileToB64(f).then(function(b64){return post('/ft-cad/upload-asset',{name:name,ct:f.type,b64:b64});})
+    shrinkImage(f,1600,0.85).then(function(b64){return post('/ft-cad/upload-asset',{name:name,ct:'image/jpeg',b64:b64});})
       .then(function(r){state.ficha.hero_asset=(r&&r.name)||name;$('f_hero_name').textContent='✓ '+state.ficha.hero_asset;toast('Hero enviado','ok');})
       .catch(function(){$('f_hero_name').textContent='erro';toast('Erro no upload','bad');});
   });
 
-  // ---- cartela (read-only, vem do ERP) ----
+  // ---- cartela (read-only, vem do ERP): Coleção 1 (Atual) + RGB preenchido ----
+  function nomes(arr){return (arr||[]).map(function(c){return esc(c.nome||c.codgrade);}).join(' · ');}
   function loadCartelaErp(cod){
-    var box=$('cartelaErp'); box.innerHTML='<span class="muted">carregando cores do ERP...</span>';
+    var box=$('cartelaErp'), res=$('cartelaResumo'), av=$('cartelaAvisos');
+    box.innerHTML='<span class="muted">carregando cores do ERP...</span>'; res.textContent=''; av.innerHTML='';
     get(API+'/ft-cad/cartela?codproduto='+encodeURIComponent(cod)).then(function(r){
-      var cart=(r&&r.cartela)||[]; box.innerHTML='';
-      if(!cart.length){ box.innerHTML='<span class="muted">Nenhuma cor cadastrada no ERP (coleção≠1) para este produto ainda.</span>'; return; }
+      r=r||{}; var cart=r.cartela||[], exc=r.excedentes||[], sem=r.sem_rgb||[], fora=r.fora_colecao||[], lim=r.limite||14;
+      box.innerHTML='';
+      res.innerHTML='<b>'+cart.length+' de '+lim+'</b> cores na ficha';
+      if(!cart.length){ box.innerHTML='<span class="muted">Nenhuma cor pronta ainda — falta preencher o RGB das cores no ERP.</span>'; }
       cart.forEach(function(c){
-        var hex=c.hex||''; var style=hex?('background:'+hex):'background:#fff;border:1.5px solid #000';
         var chip=document.createElement('div'); chip.className='chip';
-        chip.innerHTML='<div class="sw" style="'+style+'"></div><span class="nm" title="'+esc(c.nome)+'">'+esc(c.nome)+'</span>'+(hex?'':'<span class="muted" style="font-size:10px">sem RGB</span>');
+        chip.innerHTML='<div class="sw" style="background:'+esc(c.hex)+(c.borda?';border:1.5px solid #000':'')+'"></div><span class="nm" title="'+esc(c.codgrade+' '+c.nome)+'">'+esc(c.nome)+'</span>';
         box.appendChild(chip);
       });
+      var h='';
+      if(exc.length){ h+='<div class="note">⚠ Mais '+exc.length+' cor(es) com RGB não cabem: a ficha mostra as '+lim+' primeiras pela sequência do ERP. Para tirar uma cor da ficha, marque-a como <b>Fora de Coleção (2)</b> no produto. Ficaram de fora: '+nomes(exc)+'</div>'; }
+      if(sem.length){ h+='<details class="cl"><summary>'+sem.length+' cor(es) da Coleção Atual ainda sem RGB (não aparecem)</summary><div>'+nomes(sem)+'</div></details>'; }
+      if(fora.length){ h+='<details class="cl"><summary>'+fora.length+' cor(es) Fora de Coleção (não aparecem)</summary><div>'+nomes(fora)+'</div></details>'; }
+      av.innerHTML=h;
     }).catch(function(){ box.innerHTML='<span class="muted">erro ao carregar a cartela do ERP</span>'; });
   }
 

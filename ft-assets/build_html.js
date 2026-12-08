@@ -1,6 +1,6 @@
 // ===== FT · Gerar Ficha — nó "Build HTML" (TEMPLATE FIEL) =====
 // Cole TODO este conteúdo no campo jsCode do nó "Build HTML".
-// Lê: Parse Nekt, Get Ficha, Agg Prod Cores, Agg Catalogo.
+// Lê: Parse Nekt (produto), Get Ficha (cadastro da tela), Parse Cartela (cores do ERP).
 // Assets servidos pelo workflow "FT · Asset Store" (webhook /ft-asset).
 
 const BASE = 'https://soultextil.app.n8n.cloud/webhook/ft-asset?name=';
@@ -24,6 +24,9 @@ const barca = fich.barca_override ? String(fich.barca_override) : ((p.pesopadrao
 const sobre = fich.sobre_texto || p.observacoesgerais || '';
 const carac = p.caracteristica_texto || fich.caracteristica_texto || '';
 const heroUrl = BASE + encodeURIComponent(fich.hero_asset || ('hero_' + cod + '.jpg'));
+// título: nome comprido é estreitado (scaleX) para caber antes do painel; nomes curtos ficam idênticos ao modelo
+function titleEm(s){ var w=0; for(var i=0;i<s.length;i++){ var ch=s.charAt(i); w += (' .IÍ'.indexOf(ch)>-1)?0.24 : ('MW'.indexOf(ch)>-1)?0.75 : ('EFLTZÉÊ1-+/'.indexOf(ch)>-1)?0.41 : 0.5; } return w; }
+var tEm = titleEm(nome); var tScale = tEm>8.9 ? (0.64*8.9/tEm) : 0.64;
 
 // SUGESTÕES DE USO = cadastro (sugestoes_json) com fallback para descricaoalternativa separada por "-"
 var sugest = [];
@@ -35,16 +38,17 @@ var benef = [];
 try { benef = fich.beneficios_json ? JSON.parse(fich.beneficios_json) : []; } catch(e){ benef = []; }
 if (!benef.length) { benef = String(p.descricaocompacta1||'').split('-').map(function(s){return s.trim();}).filter(function(s){return s.length;}); }
 
-// ---- cartela (cores) = ERP: produtos_grade (codcolecao<>1, ativo) + RGB de grade_produtos ----
-function rgbHex(r,g,b){ r=Number(r); g=Number(g); b=Number(b);
-  if(!(r>=0&&g>=0&&b>=0)) return '';            // -1 = nao cadastrado
-  if(r===0&&g===0&&b===0) return '';             // 0,0,0 = preto default = nao cadastrado
-  function h(n){ n=Math.max(0,Math.min(255,Math.round(n))); return ('0'+n.toString(16)).slice(-2); }
-  return '#'+h(r)+h(g)+h(b); }
-function nearWhite(hex){ if(!hex) return false; var n=parseInt(hex.slice(1),16); return ((n>>16)&255)>=245&&((n>>8)&255)>=245&&(n&255)>=245; }
+// ---- cartela (cores) = ERP. Regra (aplicada no SQL do nó "Nekt Cartela Query"):
+//      cor do produto ATIVA + Coleção = 1 (Coleção Atual) + RGB preenchido no Cadastro de Cores.
+//      Fora de Coleção (2) e cor sem RGB (-1 ou 0,0,0) NÃO entram. Exceção: cor chamada Preto/Black com 0,0,0 = preto.
+//      Ordem = sequencia do ERP; a ficha mostra as 14 primeiras.
+function rgbHex(r,g,b){ function h(n){ n=Math.max(0,Math.min(255,Math.round(Number(n)||0))); return ('0'+n.toString(16)).slice(-2); } return '#'+h(r)+h(g)+h(b); }
+function nearWhite(hex){ var n=parseInt(hex.slice(1),16); return ((n>>16)&255)>=230&&((n>>8)&255)>=230&&(n&255)>=230; }
 var erpCores=[]; try{ erpCores = ($('Parse Cartela').first().json.cartela)||[]; }catch(e){ erpCores=[]; }
-erpCores.sort(function(a,b){ return Number(a.sequencia)-Number(b.sequencia); });
-var cores = erpCores.map(function(c){ var hex=rgbHex(c.corrgb_r,c.corrgb_g,c.corrgb_b); return {cod:c.codgrade, nome:c.nome||'', hex:hex||'#FFFFFF', borda:(!hex||nearWhite(hex)), imagem:''}; });
+var vistos={};
+erpCores = erpCores.filter(function(c){ var k=String(c.codgrade); if(vistos[k]) return false; vistos[k]=1; return Number(c.corrgb_r)>=0 && Number(c.corrgb_g)>=0 && Number(c.corrgb_b)>=0; });
+erpCores.sort(function(a,b){ return (Number(a.sequencia)||0)-(Number(b.sequencia)||0); });
+var cores = erpCores.map(function(c){ var hex=rgbHex(c.corrgb_r,c.corrgb_g,c.corrgb_b); return {cod:c.codgrade, nome:c.nome||'', hex:hex, borda:nearWhite(hex)}; });
 
 // ---- ícones do meio: do cadastro (icones_json) com fallback para os 5 padrão ----
 const ICON_LABELS = {easycare:'Easy Care',elasticidade:'Elasticidade',shape:'Shape',toquemacio:'Toque Macio',conforto:'Conforto'};
@@ -63,10 +67,7 @@ let swHtml='';
 for (let i=0;i<cores.length && i<14;i++){
   const c=cores[i]; const x=SW_X[i]!=null?SW_X[i]:(36.30+i*37.5); const lx=LG_X[i]!=null?LG_X[i]:x+14;
   const top = (i===8)?638.59:638.33;
-  var style;
-  if (c.imagem){ style = "background-image:url('"+BASE+encodeURIComponent(c.imagem)+"');background-size:cover;background-position:center;"; }
-  else if (c.borda){ style = 'background:#fff;border:1.5pt solid #000;'; }
-  else { style = 'background:'+c.hex+';'; }
+  var style = 'background:'+c.hex+';'+(c.borda?'border:1.5pt solid #000;':'');   // cor clara ganha contorno
   swHtml += '<div class="sw" style="left:'+x+'pt;top:'+top+'pt;'+style+'"></div>';
   const nm = esc(c.nome).replace(/ /g,'<br>'); // nomes de 2 palavras quebram
   swHtml += '<div class="abs ctr" style="left:'+lx+'pt;top:672.2pt;width:40pt"><div class="t-colcode">'+esc(c.cod)+'</div><div class="t-colname">'+nm+'</div></div>';
@@ -79,7 +80,7 @@ for (let i=0;i<sugest.length;i++){ sugHtml += '<div><span class="bul"></span>'+e
 // ---- benefícios (4 bullets sob SOBRE A MALHA; baselines mapa: 552,38 / 566,64 / 580,90 / 595,15) ----
 let benHtml='';
 if (benef.length){
-  benHtml = '<div class="abs t-body list" style="left:42.25pt;top:545.84pt;width:320pt">';
+  benHtml = '<div class="abs t-body list" style="left:42.25pt;top:545.84pt;width:320pt;max-height:71.3pt;overflow:hidden">';
   for (let i=0;i<benef.length;i++){ benHtml += '<div><span class="bul"></span>'+esc(benef[i])+'</div>'; }
   benHtml += '</div>';
 }
@@ -127,7 +128,7 @@ const html =
 +'.t-colcode,.t-colname{font-family:"Open Sans";font-size:7.59pt;line-height:7.9pt;text-align:center}'
 +'.t-iconleg{font-family:GS;font-size:8.61pt;line-height:1;text-align:center;white-space:nowrap}'
 +'.t-foot{font-family:GS;font-size:8pt;line-height:9pt}'
-+'.hero-clip{left:0;top:0;width:595.5pt;height:280.61pt;overflow:hidden}.hero-clip img{position:absolute;left:-34.15pt;top:-307.15pt;width:673pt;height:898.09pt}'
++'.hero-clip{left:0;top:0;width:595.5pt;height:280.61pt;overflow:hidden}.hero-clip img{position:absolute;left:-34.15pt;top:-307.15pt;width:673pt;height:898.09pt;object-fit:cover}'
 +'.panel{left:382.36pt;top:309.25pt;width:178.65pt;height:270.76pt;background:#ECECEC}'
 +'.vdiv{position:absolute;width:.75pt;background:#000}'
 +'.list div{position:relative;padding-left:8.8pt}.bul{position:absolute;left:0;top:50%;width:2.25pt;height:2.25pt;border-radius:50%;background:#000;transform:translateY(-50%)}'
@@ -137,12 +138,12 @@ const html =
 +'</style></head><body><div class="page">'
 +'<div class="abs hero-clip"><img src="'+heroUrl+'"></div>'
 +'<div class="abs t-art" style="left:36.21pt;top:301.1pt">ARTIGO: '+esc(cod)+'</div>'
-+'<div class="abs t-title" style="left:34.75pt;top:313pt">'+esc(nome)+'</div>'
++'<div class="abs t-title" style="left:34.75pt;top:313pt'+(tScale!==0.64?(';transform:scaleX('+tScale.toFixed(4)+')'):'')+'">'+esc(nome)+'</div>'
 +'<div class="abs panel"></div>'
 +'<img class="abs" src="'+BASE+'logo.png" style="left:415.05pt;top:320.53pt;width:113.29pt;height:27.01pt">'
 +'<div class="abs t-panel ctr" style="left:471.68pt;top:367.43pt">COLEÇÃO</div>'
 +'<div class="abs t-label" style="left:402.09pt;top:415.37pt">SUGESTÕES DE USO:</div>'
-+'<div class="abs t-body list" style="left:409.59pt;top:427.7pt">'+sugHtml+'</div>'
++'<div class="abs t-body list" style="left:409.59pt;top:427.7pt;width:145pt;max-height:142.6pt;overflow:hidden">'+sugHtml+'</div>'
 +'<div class="abs t-label ctr" style="left:69.77pt;top:405.99pt">COMPOSIÇÃO</div><div class="abs t-val ctr" style="left:68.14pt;top:421.39pt">'+esc(comp)+'</div>'
 +'<div class="vdiv" style="left:112.25pt;top:408.52pt;height:19.09pt"></div>'
 +'<div class="abs t-label ctr" style="left:144.09pt;top:405.99pt">LARGURA</div><div class="abs t-val ctr" style="left:143.30pt;top:421.39pt">'+esc(larg)+'</div>'
@@ -151,7 +152,7 @@ const html =
 +'<div class="vdiv" style="left:263.72pt;top:409.93pt;height:19.09pt"></div>'
 +'<div class="abs t-label ctr" style="left:309.39pt;top:405.99pt">RENDIMENTO</div><div class="abs t-val ctr" style="left:306.39pt;top:421.39pt">'+esc(rend)+'</div>'
 +'<div class="abs t-label" style="left:36.20pt;top:464.99pt">SOBRE A MALHA:</div>'
-+'<div class="abs t-body" style="left:36.20pt;top:479.24pt;width:345pt">'+esc(sobre).replace(/\n/g,'<br>')+'</div>'
++'<div class="abs t-body" style="left:36.20pt;top:479.24pt;width:345pt;max-height:'+(benef.length?'57.04':'128.34')+'pt;overflow:hidden">'+esc(sobre).replace(/\n/g,'<br>')+'</div>'
 +benHtml
 +'<div class="abs t-label" style="left:33.46pt;top:623.28pt">CARTELA DE CORES:</div>'
 +swHtml
