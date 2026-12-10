@@ -187,8 +187,46 @@ SABOTAGENS += [
 
 
 
+# A tela. Dezembro/2026: o passo 3 saiu e a conferência virou o rodapé do
+# passo 2. Tirar a tela foi o pedido; perder a conferência seria outra coisa,
+# porque criar um pedido gasta dinheiro e queima empresas do cliente para
+# sempre. Estas sabotagens são o que impede essa troca de acontecer sem aviso.
+SABOTAGENS += [
+    ("passo 3 volta ao caminho do cliente", "web/app.html",
+     '<div class="passo" data-p="2"><span class="bolinha">2</span>'
+     '<span class="rotulo">Critérios</span></div>',
+     '<div class="passo" data-p="2"><span class="bolinha">2</span>'
+     '<span class="rotulo">Critérios</span></div>\n'
+     '        <div class="traco"></div>\n'
+     '        <div class="passo" data-p="3"><span class="bolinha">3</span>'
+     '<span class="rotulo">Confirmar</span></div>'),
+    ("aviso de que não volta atrás sai da tela", "web/app.html",
+     "<strong>Isto não volta atrás.</strong> As empresas desta entrega",
+     "As empresas desta entrega"),
+    ("botão que gasta dinheiro acende com formulário inválido", "web/app.html",
+     "b.disabled = !!falta", "b.disabled = false"),
+    ("a linha de listas que o cliente riscou volta ao resumo", "web/app.html",
+     'h += linha("Contatos", "Google Maps e Instagram");',
+     'h += linha("Listas de 100", Math.ceil(q / 100));\n'
+     '    h += linha("Contatos", "Google Maps e Instagram");'),
+    ("serifa itálica volta ao carregamento de fontes", "web/app.html",
+     "family=Montserrat:wght@400;500;600;700&display=swap",
+     "family=Montserrat:wght@400;500;600;700"
+     "&family=Playfair+Display:ital@1&display=swap"),
+    # O cinza de apoio sobre o recuo é o par apertado: #666974 dá 4,64:1 e
+    # #6a6d78 dá 4,37 — reprova, e a olho nu os dois são o mesmo cinza.
+    ("cinza de apoio perde o contraste no recuo", "web/estilo.css",
+     "--cinza:     #666974;", "--cinza:     #6a6d78;"),
+]
+
 def _arquivo(mod):
-    """`servico/ponte` vem da raiz; `colunas` e os outros, de cnpj/."""
+    """
+    `servico/ponte` vem da raiz; `colunas` e os outros, de cnpj/.
+    Um nome que já traz extensão (`web/app.html`) vale como caminho literal —
+    a tela também tem correções que podem voltar atrás em silêncio.
+    """
+    if "." in pathlib.PurePath(mod).name:
+        return RAIZ / mod
     direto = RAIZ / f"{mod}.py"
     return direto if "/" in mod or direto.exists() else RAIZ / "cnpj" / f"{mod}.py"
 

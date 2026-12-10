@@ -52,8 +52,6 @@
         <div class="passo agora" data-p="1"><span class="bolinha">1</span><span class="rotulo">Origem</span></div>
         <div class="traco"></div>
         <div class="passo" data-p="2"><span class="bolinha">2</span><span class="rotulo">Critérios</span></div>
-        <div class="traco"></div>
-        <div class="passo" data-p="3"><span class="bolinha">3</span><span class="rotulo">Confirmar</span></div>
       </div>
 
       <!-- passo 1 -->
@@ -143,29 +141,34 @@
                 Pedir de novo o mesmo filtro traz as seguintes, nunca as mesmas.</span>
             </div>
           </div>
-        </div>
-      </div>
 
-      <!-- passo 3 -->
-      <div id="p3" hidden>
-        <div class="cartao">
-          <div class="eyebrow">Passo 3</div>
-          <h1>Confirmar a entrega</h1>
-          <table class="tab" id="resumo"></table>
-          <div class="aviso aviso-atencao">
-            <strong>Isto não volta atrás.</strong> As empresas desta entrega
-            entram no registro do cliente e não aparecem mais em listas futuras
-            dele. Se alguma já tiver sido entregue antes, ela vem assim mesmo,
-            <span class="pil pil-marca">já entregue</span> na planilha, com a
-            data da lista em que ele a recebeu — para você ver que a pesquisa
-            rodou e que o filtro está esgotando.
+          <!-- A conferência, que era o passo 3. Tirar a TELA foi o pedido;
+               tirar a conferência seria outra coisa: criar um pedido gasta
+               dinheiro e queima empresas do cliente para sempre. Ela virou
+               o rodapé deste passo — nenhum clique a mais, e o cliente
+               continua vendo o que compra no instante em que compra. -->
+          <div class="confirmacao">
+            <h2>O que vai ser entregue</h2>
+            <table class="tab" id="resumo"></table>
+            <div class="aviso aviso-atencao">
+              <strong>Isto não volta atrás.</strong> As empresas desta entrega
+              entram no registro do cliente e não aparecem mais em listas futuras
+              dele. Se alguma já tiver sido entregue antes, ela vem assim mesmo,
+              <span class="pil pil-marca">já entregue</span> na planilha, com a
+              data da lista em que ele a recebeu — para você ver que a pesquisa
+              rodou e que o filtro está esgotando.
+            </div>
           </div>
         </div>
       </div>
 
-      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-        <button class="b-texto" id="b-voltar" hidden>&larr; Voltar</button>
-        <button class="b b-primario" id="b-avancar" style="margin-left:auto" hidden>Avançar</button>
+      <!-- Voltar empurra o resto para a direita com margin-right:auto, e não
+           o contrário: o que fica à direita some e volta (o aviso do que
+           falta), e um margin-left:auto nele levaria o botão junto. -->
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:flex-end">
+        <button class="b-texto" id="b-voltar" style="margin-right:auto" hidden>&larr; Voltar</button>
+        <span class="dica" id="falta" hidden></span>
+        <button class="b b-primario" id="b-avancar" hidden>Avançar</button>
       </div>
       <div id="erro-pedido" class="aviso aviso-erro" hidden></div>
     </div>
@@ -249,6 +252,9 @@
       });
       sessionStorage.setItem("missner.rascunho", JSON.stringify(r));
     } catch (e) { /* aba privada: segue sem rascunho */ }
+    // Toda mudança do formulário passa por aqui: menus, campos e o teto de
+    // empresas. É o único lugar que precisa avisar a conferência.
+    atualizaConfirmacao();
   }
   function recuperar() {
     try {
@@ -633,7 +639,7 @@
 
   function passo(n, semHistorico) {
     estado.passo = n;
-    [1, 2, 3].forEach(function (i) { E("p" + i).hidden = (i !== n); });
+    [1, 2].forEach(function (i) { E("p" + i).hidden = (i !== n); });
     document.querySelectorAll("#passos .passo").forEach(function (el) {
       var i = +el.dataset.p;
       el.classList.toggle("agora", i === n);
@@ -645,10 +651,11 @@
     E("b-voltar").hidden = (n === 1);
     E("b-avancar").hidden = (n === 1);
     E("b-avancar").disabled = false;
-    E("b-avancar").textContent = (n === 3) ? "Entregar" : "Avançar";
     E("erro-pedido").hidden = true;
     if (!semHistorico) empilha({ pg: "pesquisa", passo: n }, "#passo" + n);
     window.scrollTo(0, 0);
+    // Também no caminho do voltar do navegador, que não passa por abrePasso2.
+    atualizaConfirmacao();
   }
 
   // O voltar do navegador faz o mesmo que o Voltar da tela. Depois de
@@ -733,6 +740,7 @@
       : "Cada CNPJ da planilha é consultado, e o cadastro completo volta na lista.";
     guardar();
     passo(2);
+    atualizaConfirmacao();
   }
 
   // ───────── teto de 2 CNAEs: regra visível, não erro depois ─────────
@@ -843,7 +851,7 @@
   });
 
   function montaResumoSeVisivel() {
-    if (!E("p3").hidden) montaResumo();
+    atualizaConfirmacao();
   }
 
   // rótulos dos escolhidos, para o resumo
@@ -855,13 +863,12 @@
     return vs.map(function (v) { return esc(por[v] || v); }).join(" · ");
   }
 
-  // ───────── passo 3 ─────────
+  // ───────── a conferência, no rodapé do passo 2 ─────────
   function linha(k, v) {
     return "<tr><td class='chave'>" + k + "</td><td class='valor'>" + v + "</td></tr>";
   }
   function montaResumo() {
     var q = quantas();
-    var listas = Math.ceil(q / 100);
     var h = "";
     h += linha("Cliente", esc(E("cliente").value) || "—");
     if (estado.origem === "filtro") {
@@ -870,21 +877,17 @@
       if (cid) h += linha("Cidades", cid);
       h += linha("Atividade", rotulos("cnaes", fonteCnaes) || "todas");
       h += linha("Empresas", "<span class='num'>" + q + "</span>");
-      h += linha("Listas de 100", "<span class='num'>" + listas + "</span>");
     } else {
       var f = E("arquivo").files[0];
       h += linha("Planilha", f ? esc(f.name) : "nenhuma escolhida");
       if (planilha.lida) {
         h += linha("Empresas", "<span class='num'>" + planilha.n + "</span> da planilha");
-        h += linha("Listas de 100",
-                   "<span class='num'>" + Math.ceil(planilha.n / 100) + "</span>");
         if (planilha.descartados) {
           h += linha("Descartados", "<span class='num'>" + planilha.descartados
                      + "</span> por dígito verificador");
         }
       } else {
         h += linha("Empresas", "todas as da planilha");
-        h += linha("Listas de 100", "uma a cada 100 do arquivo");
       }
     }
     // Nada de dinheiro na tela do cliente. O enriquecimento roda sempre, e o
@@ -901,25 +904,41 @@
     }
   }
 
+  // O que ainda falta para poder entregar. "" quer dizer: pode.
+  function oQueFalta() {
+    if (!E("cliente").value.trim()) return "Diga para qual cliente é a lista.";
+    if (estado.origem === "filtro") {
+      if (!valores("estados").length && !valores("cnaes").length)
+        return "Escolha ao menos um estado ou uma atividade.";
+    } else if (!E("arquivo").files[0]) {
+      return "Escolha a planilha de CNPJs.";
+    }
+    return "";
+  }
+
+  // Sem a tela de confirmar, este botão entrega direto. Então ele só
+  // acende quando há o que entregar, e diz ao lado o que está faltando —
+  // em vez de aceitar o clique e devolver um erro depois.
+  function atualizaConfirmacao() {
+    if (estado.passo !== 2 || E("pg-pesquisa").hidden) return;
+    montaResumo();
+    var falta = oQueFalta();
+    var b = E("b-avancar");
+    b.disabled = !!falta;
+    E("falta").textContent = falta;
+    E("falta").hidden = !falta;
+  }
+
   // ───────── avançar e voltar ─────────
   E("b-voltar").addEventListener("click", function () {
     if (profundidade > 0) history.back();
-    else passo(estado.passo === 3 ? 2 : 1, true);
+    else passo(1, true);
   });
 
   E("b-avancar").addEventListener("click", function () {
     E("erro-pedido").hidden = true;
-    if (estado.passo === 2) {
-      if (!E("cliente").value.trim()) return falha("Diga para qual cliente é a lista.");
-      if (estado.origem === "filtro") {
-        if (!valores("estados").length && !valores("cnaes").length)
-          return falha("Escolha ao menos um estado ou uma atividade.");
-      } else if (!E("arquivo").files[0]) {
-        return falha("Escolha a planilha de CNPJs.");
-      }
-      passo(3);
-      return montaResumo();   // depois do passo: passo() reescreve o botão
-    }
+    var falta = oQueFalta();
+    if (falta) return falha(falta);
     enviar();
   });
 
@@ -973,7 +992,7 @@
       })
       .catch(function (e) {
         b.disabled = false;
-        b.textContent = "Entregar";
+        atualizaConfirmacao();
         falha((e && e.message) || "não consegui enviar o pedido.");
       });
   }

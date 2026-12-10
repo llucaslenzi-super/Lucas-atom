@@ -16,6 +16,11 @@ from montar import montar, WORDMARK   # noqa: E402
 
 CSS = (RAIZ / "web" / "estilo.css").read_text(encoding="utf-8")
 
+# Os comentários saem ANTES de qualquer busca no CSS. Eles registram o
+# que foi medido e o que saiu — e um comentário que cite a coisa que o
+# teste proíbe (ou um token) faz o teste mentir nos dois sentidos.
+CSS_LIMPO = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+
 
 # ─────────────────────────────── a montagem
 
@@ -87,8 +92,7 @@ def _tokens():
     # Os comentários saem ANTES de procurar token: um comentário que cite
     # um token (e eles citam, é onde a medida fica registrada) engole o
     # token seguinte, e o teste some sem falhar.
-    limpo = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
-    raiz = limpo.split(":root {", 1)[1].split("\n}", 1)[0]
+    raiz = CSS_LIMPO.split(":root {", 1)[1].split("\n}", 1)[0]
     return {k: v.strip() for k, v in re.findall(r"(--[a-z-]+):\s*([^;]+);", raiz)}
 
 
@@ -127,3 +131,63 @@ def test_contraste():
         if r < 4.5:
             ruins.append("%s: %s sobre %s = %.2f:1" % (rotulo, c, t["--navy"], r))
     assert not ruins, "\n".join(ruins)
+
+
+# ─────────────────────────────── o fluxo de dois passos
+
+HTML = (RAIZ / "web" / "app.html").read_text(encoding="utf-8")
+
+
+def _bloco_p2():
+    """O miolo do passo 2 — o que o cliente vê antes de clicar em entregar."""
+    dentro = HTML.split('<div id="p2" hidden>', 1)[1]
+    # o bloco dos botões é irmão do #p2, não filho: para aí.
+    return dentro.split("<!-- Voltar empurra", 1)[0]
+
+
+def test_o_fluxo_tem_dois_passos():
+    """Origem → Critérios → entrega. O passo 3 saiu e não volta sozinho."""
+    passos = HTML.split('id="passos"', 1)[1].split("<!-- passo 1 -->", 1)[0]
+    assert passos.count('class="passo') == 2
+    assert 'data-p="3"' not in HTML
+    assert 'id="p3"' not in HTML
+    assert "[1, 2].forEach" in HTML
+
+
+def test_a_conferencia_fica_no_rodape_do_passo_2():
+    """
+    Tirar a TELA foi o pedido; tirar a conferência seria outra coisa. Criar
+    um pedido gasta dinheiro e queima empresas do cliente para sempre, então
+    o resumo e o aviso têm que estar na frente dele na hora do clique.
+    """
+    p2 = _bloco_p2()
+    assert 'class="confirmacao"' in p2
+    assert 'id="resumo"' in p2
+    assert "Isto não volta atrás." in p2
+
+
+def test_o_resumo_nao_fala_mais_de_listas_de_100():
+    """A linha que o Lucas riscou no print. O número de listas é ruído."""
+    assert "Listas de 100" not in HTML
+
+
+def test_o_botao_de_entregar_so_acende_com_formulario_valido():
+    """
+    Antes dava para clicar com o formulário vazio e tomar um erro. Agora o
+    botão que gasta dinheiro só acende quando há o que entregar — e quem
+    manda nisso é uma função só, chamada de um lugar só.
+    """
+    assert "function oQueFalta()" in HTML
+    assert "b.disabled = !!falta" in HTML
+    # guardar() é o funil por onde passa toda mudança de formulário
+    guardar = HTML.split("function guardar()", 1)[1].split("\n  }", 1)[0]
+    assert "atualizaConfirmacao()" in guardar
+
+
+def test_nada_de_serifa_italica():
+    """O pedido foi 'tudo em sans'. Playfair era a serifada em itálico."""
+    fontes = [l for l in HTML.splitlines() if "fonts.googleapis.com/css2" in l]
+    assert len(fontes) == 1
+    assert "Playfair" not in fontes[0]
+    assert "Playfair" not in CSS_LIMPO
+    assert "--display" not in CSS_LIMPO

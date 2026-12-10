@@ -319,6 +319,14 @@ h2 {
 .tab td.valor { text-align: right; font-weight: 600; }
 
 /* ---------- esqueleto de carga ---------- */
+/* ---------- a conferência no rodapé do passo 2 ---------- */
+.confirmacao {
+  margin-top: 26px;
+  padding-top: 22px;
+  border-top: 1px solid var(--borda);
+}
+.confirmacao h2 { margin-bottom: 10px; }
+
 .esq {
   height: 13px; border-radius: 6px;
   background: linear-gradient(90deg, var(--ice-deep) 25%, #eff2f9 37%, var(--ice-deep) 63%);
