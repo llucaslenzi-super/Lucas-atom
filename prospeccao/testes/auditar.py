@@ -185,31 +185,10 @@ SABOTAGENS += [
      "PERMANENTES = ()"),
 ]
 
-# A camada de marca. O que ela protege quebra EM SILÊNCIO e só aparece na
-# frente do cliente: a tela de uma marca com a chave, a senha, a tela ou os
-# pedidos de outra, ou um texto que ninguém mediu e ninguém lê.
-SABOTAGENS += [
-    ("marca nova usa a chave de navegador da original", "marcas",
-     '"slug": "andritex",', '"slug": "missner",'),
-    ("as duas marcas servem a MESMA tela", "marcas",
-     '"slug_ui": "app-andritex",', '"slug_ui": "app",'),
-    ("marca nova sem prefixo: rouba empresas da original", "marcas",
-     '"prefixo_cliente": "andritex:",', '"prefixo_cliente": "",'),
-    # O ciano do símbolo é lindo e dá 2,2:1 sobre branco. Em texto pequeno
-    # é ilegível, e foi por isso que o --peri saiu escurecido.
-    ("acento da marca volta a ser o ciano cru do logotipo", "marcas",
-     '"--peri":      "#1f7a93",', '"--peri":      "#4fb0c8",'),
-    ("tela da marca nova aponta para a API da original", "web/montar",
-     '(\'"/prospeccao-api"\',       \'"/{caminho}-api"\',       1),',
-     '(\'"/prospeccao-api"\',       \'"/prospeccao-api"\',      1),'),
-    ("wordmark de outra proporção entra encaixotado", "web/montar",
-     "        if abs(prop - MARCAS[ORIGINAL][\"wordmark_proporcao\"]) > 0.01:",
-     "        if False:"),
-]
 
 
 def _arquivo(mod):
-    """`servico/ponte` e `marcas` vêm da raiz; `colunas` e os outros, de cnpj/."""
+    """`servico/ponte` vem da raiz; `colunas` e os outros, de cnpj/."""
     direto = RAIZ / f"{mod}.py"
     return direto if "/" in mod or direto.exists() else RAIZ / "cnpj" / f"{mod}.py"
 

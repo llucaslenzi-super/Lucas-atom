@@ -20,64 +20,17 @@ REST com o JWT, e `atom.py` recusa qualquer outro host.
 import json
 import os
 import sys
-from pathlib import Path
 
 from atom import api, tabela, workflow, PROJETO
 
 # Segredos NUNCA entram no arquivo: o repositório é público.
-#     export APP_SENHA=...             a senha da tela da Missner
-#     export APP_SENHA_ANDRITEX=...    a senha da tela da Andritex
-#     export PONTE_TOKEN=...           o mesmo de /etc/misner.env na VM
-#
-# A marca sai de MARCA (padrão: missner) e da tabela em ../marcas.py:
-#     MARCA=andritex python3 publicar.py
+#     export APP_SENHA=...     a senha da tela
+#     export PONTE_TOKEN=...   o mesmo de /etc/misner.env na VM
 TOKEN = os.environ.get("PONTE_TOKEN", "").strip()
 
-# ─────────────────────────────────────────── marca
-# Uma instalação, várias marcas penduradas nas MESMAS tabelas. O que separa
-# é a coluna `marca` do pedido, e o prefixo no nome do cliente.
-#
-# O prefixo existe por um motivo que não é cosmético: o registro de
-# "entregou, não volta" da VM é por nome de cliente, e dois clientes com o
-# mesmo nome em marcas diferentes roubariam empresas um do outro. A ponte
-# trata o cliente como texto opaco, então `andritex:Fulano` já é outro
-# cliente para ela — sem nenhuma mudança na VM.
-MARCA = os.environ.get("MARCA", "missner").strip().lower()
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from marcas import MARCAS, marca as achar_marca   # noqa: E402
-M = achar_marca(MARCA)
-
-# ATENÇÃO, na terceira marca: a original se identifica por EXCLUSÃO das
-# outras, porque as linhas dela são anteriores à coluna `marca` e ficaram
-# vazias. Com três marcas a exclusão vira duas condições, e isso não foi
-# medido — só `neq` com uma foi. O certo, ali, é gravar "missner" nas linhas
-# antigas e passar a original para igualdade também.
-ORIGINAL = "missner"
-
-# "Prospecção · App" na original, "Andritex · App" nas outras: o nome do
-# workflow da original não muda, senão a publicação criaria um workflow novo
-# ao lado e deixaria o antigo ativo no mesmo caminho.
-ROTULO = "Prospecção" if MARCA == ORIGINAL else M["nome"].capitalize()
-CAMINHO = M["caminho"]
-COMUM = M["comum"]
-
-# A condição que isola os pedidos da marca na leitura. `neq` casa com coluna
-# vazia — medido na instância, numa tabela de prova que foi apagada depois —
-# e é por isso que nenhuma linha antiga precisou ser reescrita.
-if MARCA == ORIGINAL:
-    FILTRO_MARCA = [{"keyName": "marca", "condition": "neq", "keyValue": o}
-                    for o in sorted(MARCAS) if o != ORIGINAL]
-else:
-    FILTRO_MARCA = [{"keyName": "marca", "condition": "eq", "keyValue": MARCA}]
-
-# Cada marca tem a SUA senha, e isso não é detalhe: as telas moram no mesmo
-# domínio, então uma senha só valeria para as duas. A original continua em
-# APP_SENHA para não mudar nada do que já está no ar.
-SENHA = (os.environ.get("APP_SENHA_" + MARCA.upper(), "").strip()
-         or (os.environ.get("APP_SENHA", "").strip() if MARCA == ORIGINAL else ""))
+SENHA = os.environ.get("APP_SENHA", "").strip()
 if not SENHA:
-    raise SystemExit("falta a senha da marca %s no ambiente (%s)" % (
-        MARCA, "APP_SENHA" if MARCA == ORIGINAL else "APP_SENHA_" + MARCA.upper()))
+    raise SystemExit("falta APP_SENHA no ambiente")
 if not TOKEN:
     raise SystemExit("falta PONTE_TOKEN no ambiente")
 
@@ -180,7 +133,7 @@ guardar = {
  "name": "Prospecção · Guardar",
  "settings": {"executionOrder": "v1"},
  "nodes": [
-   webhook("Guardar", "POST", f"{CAMINHO}-guardar", [0, 0]),
+   webhook("Guardar", "POST", "prospeccao-guardar", [0, 0]),
    codigo("Valida", JS_VALIDA, [224, 0]),
    se("Autorizado?", "={{ $json.ok }}", [448, 0]),
    # O arquivo pesado mora sozinho. A tabela que a tela lê fica leve.
@@ -224,7 +177,7 @@ baixar = {
  "name": "Prospecção · Baixar",
  "settings": {"executionOrder": "v1"},
  "nodes": [
-   webhook("Baixar", "GET", f"{COMUM}-baixar", [0, 0]),
+   webhook("Baixar", "GET", "prospeccao-baixar", [0, 0]),
    le("Pega arquivo", ARQUIVOS,
       [{"keyName": "chave", "condition": "eq",
         "keyValue": "={{ ($json.query && $json.query.c) || '' }}"}], [224, 0]),
@@ -274,12 +227,12 @@ limpar = {
 
 # ─────────────────────────────────────────────── App (serve o HTML)
 app = {
- "name": f"{ROTULO} · App",
+ "name": "Prospecção · App",
  "settings": {"executionOrder": "v1"},
  "nodes": [
-   webhook("Abre", "GET", CAMINHO, [0, 0]),
+   webhook("Abre", "GET", "prospeccao", [0, 0]),
    le("Pega HTML", UI, [{"keyName": "slug", "condition": "eq",
-                          "keyValue": M["slug_ui"]}], [224, 0]),
+                          "keyValue": "app"}], [224, 0]),
    responde("Serve", "={{ $json.html }}", [448, 0], texto=True,
             cabecalhos={"Content-Type": "text/html; charset=utf-8",
                         "Cache-Control": "no-store"}),
@@ -310,7 +263,7 @@ opcoes = {
  "name": "Prospecção · Opções",
  "settings": {"executionOrder": "v1"},
  "nodes": [
-   webhook("Pede opções", "GET", f"{COMUM}-opcoes", [0, 0]),
+   webhook("Pede opções", "GET", "prospeccao-opcoes", [0, 0]),
    le("Lê opções", OPCOES,
       [{"keyName": "nome", "condition": "neq", "keyValue": "___"}], [224, 0]),
    codigo("Junta", JS_OPCOES, [448, 0]),
@@ -328,12 +281,6 @@ opcoes = {
 
 # ─────────────────────────────────────────────── API
 JS_ROTEIA = """const SENHA = %s;
-// Prefixo da marca no nome do cliente. O registro de "entregou, não volta"
-// da VM é por nome de cliente, e as marcas dividem esse registro: sem o
-// prefixo, dois clientes de mesmo nome em marcas diferentes roubariam
-// empresas um do outro. Vazio na marca original, para não renomear os
-// clientes que já existem.
-const PREFIXO = %s;
 const b = $json.body || {};
 if (b.senha !== SENHA) return [{ json: { ok: false, erro: 'senha recusada', http: 401 } }];
 
@@ -372,7 +319,7 @@ return [{ json: {
   // para o no de leitura nao arrastar um arquivo a toa.
   chave: acao === 'lista' ? String(b.chave || '').slice(0, 120) : '___nenhuma___',
   pedido_id: acao === 'cancelar' ? String(b.pedido_id || '').slice(0, 60) : '',
-  cliente: PREFIXO + String(b.cliente || '').trim().slice(0, 80),
+  cliente: String(b.cliente || '').trim().slice(0, 80),
   filtro: filtro, planilha_nome: String(b.planilha_nome || '').slice(0, 120),
   planilha_b64: planilha, total: total,
   // Enriquecimento deixou de ser opcao em 12/11: toda lista roda o
@@ -381,22 +328,12 @@ return [{ json: {
   novo_id: 'p-' + Date.now().toString(36) + '-' +
            Math.random().toString(36).slice(2, 7),
   criado_em: new Date().toISOString()
-} }];""" % (json.dumps(SENHA), json.dumps(M["prefixo_cliente"]))
+} }];""" % (json.dumps(SENHA),)
 
 JS_MONTA = """const r = $('Roteia').first().json;
 const limpa = function (nome) {
   return $(nome).all().map(function (i) { return i.json; })
                 .filter(function (x) { return x && x.id !== undefined; });
-};
-// O prefixo da marca é chave interna, não nome de cliente: ele existe para
-// separar o registro de "entregou, não volta", que é por nome e é dividido
-// entre as marcas. Na tela ele sai — o cliente escreveu "Auditoria", não
-// "andritex:Auditoria". Corte por posição, não por regex: com prefixo
-// vazio, que é o caso da marca original, isto é comprovadamente nada.
-const PREFIXO = "__PREFIXO_DA_MARCA__";
-const semPrefixo = function (c) {
-  c = String(c || '');
-  return (PREFIXO && c.indexOf(PREFIXO) === 0) ? c.slice(PREFIXO.length) : c;
 };
 if (r.acao === 'entrar') return [{ json: { ok: true } }];
 
@@ -467,7 +404,7 @@ const pedidos = limpa('Lê pedidos').filter(function (p) { return p.pedido_id; }
   .map(function (p) {
     // planilha_b64 NÃO sai daqui: é a entrada, pode ter megabytes, e a tela
     // não tem o que fazer com ela.
-    return { pedido_id: p.pedido_id, cliente: semPrefixo(p.cliente), status: p.status,
+    return { pedido_id: p.pedido_id, cliente: p.cliente, status: p.status,
              filtro: p.filtro, total: Number(p.total || 0), motivo: p.motivo,
              planilha_nome: p.planilha_nome, criado_em: p.criado_em,
              // andamento ao vivo, empurrado pela ponte a cada 15s
@@ -481,10 +418,10 @@ const pedidos = limpa('Lê pedidos').filter(function (p) { return p.pedido_id; }
 return [{ json: { ok: true, pedidos: pedidos } }];"""
 
 apiwf = {
- "name": f"{ROTULO} · API",
+ "name": "Prospecção · API",
  "settings": {"executionOrder": "v1"},
  "nodes": [
-   webhook("Pede", "POST", f"{CAMINHO}-api", [0, 0]),
+   webhook("Pede", "POST", "prospeccao-api", [0, 0]),
    codigo("Roteia", JS_ROTEIA, [224, 0]),
    se("Autorizado?", "={{ $json.ok }}", [448, 0]),
    se("É cancelar?", "={{ $json.acao === 'cancelar' }}", [672, -120]),
@@ -512,7 +449,6 @@ apiwf = {
        "planilha_nome": "={{ $json.planilha_nome }}",
        "planilha_b64": "={{ $json.planilha_b64 }}",
        "cliente": "={{ $json.cliente }}",
-       "marca": MARCA,
        "com_apify": "={{ $json.com_apify }}",
        "teto_usd": 5,
        "criado_em": "={{ $json.criado_em }}"}}}),
@@ -522,7 +458,7 @@ apiwf = {
    # a condição sempre-verdadeira é a data ser posterior ao ano 2000.
    le("Lê pedidos", PEDIDOS,
       [{"keyName": "criado_em", "condition": "gt",
-        "keyValue": "2000-01-01T00:00:00.000Z"}] + FILTRO_MARCA, [896, 0]),
+        "keyValue": "2000-01-01T00:00:00.000Z"}], [896, 0]),
    le("Lê listas", LISTAS,
       [{"keyName": "criado_em", "condition": "gt",
         "keyValue": "2000-01-01T00:00:00.000Z"}], [1120, 0], True),
@@ -532,8 +468,7 @@ apiwf = {
    le("Lê arquivo", ARQUIVOS,
       [{"keyName": "chave", "condition": "eq",
         "keyValue": "={{ $('Roteia').first().json.chave }}"}], [1568, 0], True),
-   codigo("Monta", JS_MONTA.replace("__PREFIXO_DA_MARCA__",
-                                    M["prefixo_cliente"]), [1792, 0]),
+   codigo("Monta", JS_MONTA, [1792, 0]),
    responde("Responde", "={{ $json }}", [2016, 0]),
    responde("Negado", "={{ { erro: $json.erro } }}", [672, 120],
             "={{ $json.http || 401 }}"),
@@ -575,12 +510,7 @@ def publicar(wf):
     return wid
 
 if __name__ == "__main__":
-    # A marca original publica os seis. As outras publicam só os dois que
-    # são delas — App e API; Guardar, Baixar, Limpar e Opções são
-    # compartilhados e republicá-los por marca só os sobrescreveria com o
-    # mesmo conteúdo.
-    padrao = (["guardar", "baixar", "limpar", "app", "api", "opcoes"]
-              if MARCA == ORIGINAL else ["app", "api"])
+    padrao = ["guardar", "baixar", "limpar", "app", "api", "opcoes"]
     quais = sys.argv[1:] or padrao
     todos = {"guardar": guardar, "baixar": baixar, "limpar": limpar,
              "app": app, "api": apiwf, "opcoes": opcoes}
