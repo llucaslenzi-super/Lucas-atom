@@ -262,6 +262,45 @@ h2 {
 
 .b-pequeno { font-size: 13px; padding: 8px 14px; }
 
+/* ---------- as fatias de um pedido ---------- */
+/* Cada fatia tinha quatro botões do mesmo tamanho: num pedido de 370
+   empresas isso dava dezesseis botões iguais num cartão só, e era a tela
+   que o Lucas mostrava para o cliente dele. Agora é uma lista com fio de
+   1px: um botão de verdade por linha ("Ver as empresas", que é o que ele
+   quer fazer na frente do cliente) e os três downloads em texto cinza,
+   subordinados, para depois. */
+.fatias {
+  margin: 14px 0 2px;
+  border-top: 1px solid var(--borda);
+}
+.fatia {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--borda);
+}
+.fatia-nome { display: flex; align-items: baseline; gap: 9px; }
+.fatia-nome strong { font-size: 13.5px; }
+/* margin-left:auto e não justify-content:space-between: quando a linha
+   quebra no celular, as ações descem alinhadas à direita em vez de grudar
+   no nome. */
+.fatia-acoes {
+  display: flex; align-items: center; gap: 15px; flex-wrap: wrap;
+  margin-left: auto;
+}
+/* Os três downloads são UM grupo, não três coisas: juntos a 7px eles leem
+   como uma nota de rodapé ao lado do botão; espalhados, viram três opções
+   competindo com ele. */
+.baixas { display: flex; align-items: center; gap: 7px; }
+.baixa {
+  font-size: 12.5px; color: var(--cinza); text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+.baixa:hover { color: var(--navy); border-bottom-color: var(--borda); }
+.baixa:focus-visible {
+  outline: 2px solid var(--peri); outline-offset: 3px; border-radius: 2px;
+}
+.baixas .sep { color: var(--borda); font-size: 12px; user-select: none; }
+
 /* ---------- pílulas ---------- */
 .pil {
   display: inline-flex; align-items: center; gap: 6px;
@@ -394,93 +433,6 @@ h2 {
   .barra.indefinida > i { animation: none; width: 100%; opacity: .45; }
 }
 
-/* ---------- barra de progresso ---------- */
-/* Determinada quando a VM já disse quantas empresas andou; indeterminada
-   enquanto ninguém começou — fingir uma fração que não existe é pior que
-   assumir que não se sabe. */
-.barra {
-  height: 7px;
-  border-radius: var(--r-pil);
-  background: var(--ice-deep);
-  overflow: hidden;
-  margin: 4px 0 10px;
-}
-.barra > i {
-  display: block;
-  height: 100%;
-  border-radius: var(--r-pil);
-  background: linear-gradient(90deg, var(--peri), var(--mint));
-  transition: width .6s ease;
-}
-.barra.indefinida > i {
-  width: 38%;
-  animation: vaievem 1.5s ease-in-out infinite;
-}
-@keyframes vaievem {
-  0%   { transform: translateX(-100%); }
-  100% { transform: translateX(300%); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .barra.indefinida > i { animation: none; width: 100%; opacity: .45; }
-}
-
-/* ---------- lista aberta dentro do cartão ---------- */
-.abrir {
-  width: 100%;
-  display: flex; align-items: center; gap: 9px;
-  font: inherit; font-size: 13px; font-weight: 600;
-  color: var(--navy);
-  background: var(--ice);
-  border: 1px solid var(--borda);
-  border-radius: var(--r-sm);
-  padding: 10px 14px;
-  margin-top: 12px;
-  cursor: pointer;
-  text-align: left;
-  transition: background .15s, border-color .15s;
-}
-.abrir:hover { background: #eef1f9; border-color: var(--peri); }
-.abrir .seta { transition: transform .2s ease; font-size: 11px; color: var(--cinza); }
-.abrir[aria-expanded="true"] .seta { transform: rotate(90deg); }
-.abrir .quantas { margin-left: auto; font-weight: 400; color: var(--cinza); }
-
-.gaveta { margin-top: 10px; }
-/* A rolagem é da tabela, não da página: 100 empresas com 11 colunas não
-   cabem em tela nenhuma, e empurrar o cartão para fora não ajuda ninguém. */
-.rolo {
-  max-height: 420px;
-  overflow: auto;
-  border: 1px solid var(--borda);
-  border-radius: var(--r-sm);
-  background: var(--superficie);
-}
-.rolo table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.rolo th {
-  position: sticky; top: 0; z-index: 1;
-  background: var(--ice);
-  text-align: left; font-weight: 600; font-size: 11px;
-  letter-spacing: .04em; text-transform: uppercase;
-  color: var(--cinza);
-  padding: 9px 12px; white-space: nowrap;
-  border-bottom: 1px solid var(--borda);
-}
-.rolo td {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--borda);
-  /* Uma linha por empresa. Deixar quebrar fazia cada razão social virar
-     quatro linhas e cabiam três empresas na tela — para uma lista de 100,
-     isso não serve para nada. O valor inteiro fica no title. */
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 230px;
-}
-.rolo td:first-child { max-width: none; }
-.rolo tr:last-child td { border-bottom: 0; }
-.rolo tbody tr:hover { background: color-mix(in srgb, var(--ice) 60%, transparent); }
-.rolo tr.repetida { background: color-mix(in srgb, var(--mint) 24%, transparent); }
-.rolo .vazio { color: #b5bad0; }
-
 /* ---------- escolha de três ---------- */
 .botoes { display: flex; gap: 8px; }
 .botoes button {
@@ -563,7 +515,6 @@ h2 {
   content: " · setor inteiro";
   font-weight: 400; color: var(--cinza); font-size: 12px;
 }
-.lista-op .op.filha .rot { padding-left: 16px; }
 .lista-op .nada { padding: 14px 12px; color: var(--cinza); font-size: 13px; }
 .lista-op .mais {
   padding: 9px 12px; color: var(--cinza); font-size: 12px;

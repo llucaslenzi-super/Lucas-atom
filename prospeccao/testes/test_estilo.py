@@ -191,3 +191,41 @@ def test_nada_de_serifa_italica():
     assert "Playfair" not in fontes[0]
     assert "Playfair" not in CSS_LIMPO
     assert "--display" not in CSS_LIMPO
+
+
+# ─────────────────────────────── os cartões de "Minhas listas"
+
+def test_os_downloads_nao_competem_com_o_botao():
+    """
+    Um pedido de 370 empresas vira 4 fatias; cada fatia tinha quatro botões
+    do mesmo tamanho. Dezesseis botões iguais num cartão — a tela que o
+    cliente dele via. Dentro do cartão o download é texto; os botões só
+    sobrevivem no rodapé do painel, onde a pessoa já foi buscar o arquivo.
+    """
+    corpo = HTML.split("function corpoDoCartao", 1)[1].split("\n  }", 1)[0]
+    assert "class='baixa'" in corpo
+    assert "links.join(" in corpo
+    # o `baixar` (botões-fantasma) só pode sair daqui pelo data-baixar
+    for pedaco in re.findall(r"h \+= [^;]+;", corpo):
+        if "baixar" in pedaco:
+            assert "data-baixar" in pedaco, pedaco
+    assert ".baixa" in CSS_LIMPO and ".fatia" in CSS_LIMPO
+
+
+def test_a_barra_de_progresso_esta_no_css_uma_vez_so():
+    """Ela estava declarada duas vezes, idêntica. Editar uma não fazia nada."""
+    assert len(re.findall(r"(?m)^\.barra \{", CSS_LIMPO)) == 1
+
+
+def test_o_css_nao_tem_classe_que_ninguem_usa():
+    """
+    O painel de tela cheia aposentou a lista dentro do cartão e deixou 58
+    linhas de CSS que não pintavam nada — e ninguém via, porque CSS morto
+    não dá erro. Como o JS mora dentro do app.html, toda classe aplicada em
+    tempo de execução também aparece lá: dá para cobrar isso de verdade.
+    """
+    seletores = " ".join(re.findall(r"(?m)^([^{}]*)\{", CSS_LIMPO))
+    classes = sorted(set(re.findall(r"\.([a-z][a-z0-9-]*)", seletores)))
+    assert len(classes) > 60, "o extrator de classes parou de achar o CSS"
+    orfas = [c for c in classes if c not in HTML]
+    assert not orfas, "classe no CSS que o app.html não usa: " + ", ".join(orfas)

@@ -217,6 +217,15 @@ SABOTAGENS += [
     # #6a6d78 dá 4,37 — reprova, e a olho nu os dois são o mesmo cinza.
     ("cinza de apoio perde o contraste no recuo", "web/estilo.css",
      "--cinza:     #666974;", "--cinza:     #6a6d78;"),
+    ("downloads voltam a ser botão dentro do cartão", "web/app.html",
+     '''        h += "<div class='fatia-acoes'><div class='baixas'>"
+           + links.join("<span class='sep'>·</span>") + "</div>";''',
+     '''        h += "<div class='fatia-acoes'>" + baixar;'''),
+    # Classe que não pinta nada não dá erro: só engorda o arquivo até ninguém
+    # mais saber o que está vivo. Foram 58 linhas assim.
+    ("css morto volta a ficar no arquivo", "web/estilo.css",
+     "/* ---------- pílulas ---------- */",
+     ".gaveta { margin-top: 10px; }\n\n/* ---------- pílulas ---------- */"),
 ]
 
 def _arquivo(mod):
