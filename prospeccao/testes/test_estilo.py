@@ -84,7 +84,11 @@ PARES = [   # (rótulo, token do texto, token do fundo, mínimo WCAG)
 
 
 def _tokens():
-    raiz = CSS.split(":root {", 1)[1].split("\n}", 1)[0]
+    # Os comentários saem ANTES de procurar token: um comentário que cite
+    # um token (e eles citam, é onde a medida fica registrada) engole o
+    # token seguinte, e o teste some sem falhar.
+    limpo = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    raiz = limpo.split(":root {", 1)[1].split("\n}", 1)[0]
     return {k: v.strip() for k, v in re.findall(r"(--[a-z-]+):\s*([^;]+);", raiz)}
 
 

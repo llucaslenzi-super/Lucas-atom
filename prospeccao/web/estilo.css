@@ -8,8 +8,18 @@
      mint   #A4D9D0  página "É no gesto de quem cuida"
      salmao #FFC9B8  display sobre o peri
      wordmark #081D5E
-   Tipografia: Montserrat é a fonte do site da Missner;
-   Playfair Display italic é a voz editorial do catálogo.
+   Tipografia: Montserrat, a fonte do site da Missner, sozinha.
+   O Playfair italic saiu em 12/2026: a tela passou a ser uma
+   ferramenta de trabalho, não uma peça de catálogo, e o pedido
+   foi o oposto da voz editorial — superfície quase branca, fio
+   de 1px no lugar da sombra, tudo em sans.
+
+   As cores da marca NÃO mudaram. O que mudou foram as
+   superfícies e o texto, que eram navy diluído e agora são
+   neutros, para o navy valer como acento e não como fundo.
+   Todo par de texto/fundo aqui é medido em
+   testes/test_estilo.py::test_contraste — nenhum foi escolhido
+   no olho.
    ============================================================ */
 
 :root {
@@ -19,35 +29,40 @@
   --navy-ink:  #081d5e;
   --peri:      #4f5daa;
   --mint:      #a4d9d0;
-  --mint-pale: #dcefe9;
+  --mint-pale: #eaf5f2;
   --salmao:    #ffc9b8;
 
   /* superfícies */
-  --ice:       #f2f4fa;
-  --ice-deep:  #e6eaf4;
+  --ice:       #f7f7f8;
+  --ice-deep:  #ececef;
   --superficie:#ffffff;
 
   /* texto */
-  --tinta:     #15173a;
-  --cinza:     #5a5f80;
-  --borda:     #e2e6f0;
+  --tinta:     #16181d;
+  /* O cinza mais claro que ainda passa 4,5:1 nos TRÊS fundos. O
+     aperto é sobre o recuo, onde #686b76 dá 4,51 e #6a6d78 dá
+     4,37. Este dá 4,64 — fora da beirada de propósito. */
+  --cinza:     #666974;
+  --borda:     #e4e4e7;
 
   /* estados */
-  --ok:        #1f6b5a;   --ok-bg:   #dcefe9;
-  --atencao:   #8a5a14;   --atencao-bg: #f7e9d3;
-  --erro:      #b3261e;   --erro-bg: #fbe3e1;
+  --ok:        #0f7a52;   --ok-bg:   #e8f5ef;
+  --atencao:   #8a5a00;   --atencao-bg: #fdf3e2;
+  --erro:      #b3261e;   --erro-bg: #fdecea;
   --foco:      #4f5daa;
 
   /* acabamento */
-  --r:    14px;   /* superfície */
+  --r:    12px;   /* superfície */
   --r-sm: 8px;    /* controle   */
   --r-pil: 999px;
-  --sh:    0 1px 3px rgba(14,14,69,.08);
-  --sh-lg: 0 10px 30px rgba(14,14,69,.22);
+  /* A sombra deixou de ser o jeito de separar superfícies — isso
+     agora é o fio de --borda. Ela sobrou onde há elevação de
+     verdade: painel, ficha e menus suspensos. */
+  --sh:    0 1px 2px rgba(16,24,40,.06);
+  --sh-lg: 0 12px 32px rgba(16,24,40,.16);
   --respiro: clamp(18px, 2.6vw, 28px);
 
   --ui: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --display: "Playfair Display", Georgia, serif;
 }
 
 * { box-sizing: border-box; }
@@ -84,9 +99,7 @@ body {
 .marca.pequena { width: 132px; height: 30px; }
 
 .assinatura {
-  font-family: var(--display);
-  font-style: italic;
-  font-size: 15px;
+  font-size: 14px;
   color: var(--cinza);
   margin-top: 6px;
 }
@@ -101,13 +114,12 @@ body {
 
 /* ---------- tipografia ---------- */
 h1 {
-  font-family: var(--display);
-  font-style: italic;
-  font-weight: 500;
-  font-size: clamp(27px, 3.6vw, 38px);
-  line-height: 1.12;
-  letter-spacing: -.01em;
-  margin: 0 0 10px;
+  font-family: var(--ui);
+  font-weight: 600;
+  font-size: clamp(21px, 2.2vw, 26px);
+  line-height: 1.25;
+  letter-spacing: -.015em;
+  margin: 0 0 8px;
   text-wrap: balance;
   color: var(--navy);
 }
@@ -129,34 +141,41 @@ h2 {
 .dica { font-size: 12px; color: var(--cinza); }
 .num  { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
 .eyebrow {
-  font-size: 11px; font-weight: 700;
-  letter-spacing: .16em; text-transform: uppercase;
-  color: var(--peri);
+  font-size: 12px; font-weight: 500;
+  color: var(--cinza);
+  margin-bottom: 2px;
 }
 
 /* ---------- barra de topo ---------- */
+/* A barra era uma faixa navy com o wordmark em branco. Virou branca
+   com um fio: o navy pesa mais como acento (botão, item ativo,
+   título) do que como cromo. O wordmark é máscara tingida por
+   currentColor, então ele vira navy sem arquivo novo. */
 .barra-topo {
-  background: var(--navy);
-  color: #fff;
-  box-shadow: var(--sh);
+  background: var(--superficie);
+  color: var(--navy);
+  border-bottom: 1px solid var(--borda);
 }
 .barra-topo .dentro {
   max-width: 940px; margin: 0 auto;
-  padding: 14px 20px;
-  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  padding: 0 20px;
+  display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
 }
-.barra-topo .marca { color: #fff; }
+.barra-topo .marca { color: var(--navy); }
 .barra-topo nav { display: flex; gap: 4px; flex-wrap: wrap; }
 .b-nav {
-  font: inherit; font-size: 13px; font-weight: 500;
-  color: rgba(255,255,255,.76);
+  font: inherit; font-size: 14px; font-weight: 500;
+  color: var(--cinza);
   background: transparent;
-  border: 0; border-radius: var(--r-pil);
-  padding: 8px 14px; cursor: pointer;
-  transition: background .15s, color .15s;
+  border: 0; border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 18px 2px; margin-right: 18px; cursor: pointer;
+  transition: color .15s, border-color .15s;
 }
-.b-nav:hover { background: rgba(255,255,255,.08); color: #fff; }
-.b-nav[aria-current="page"] { background: rgba(255,255,255,.14); color: #fff; }
+.b-nav:hover { color: var(--tinta); }
+.b-nav[aria-current="page"] {
+  color: var(--navy); font-weight: 600; border-bottom-color: var(--navy);
+}
 
 .palco { max-width: 940px; margin: 0 auto; padding: 30px 20px 72px; }
 
@@ -165,9 +184,8 @@ h2 {
   background: var(--superficie);
   border: 1px solid var(--borda);
   border-radius: var(--r);
-  box-shadow: var(--sh);
   padding: var(--respiro);
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 .cartao.navy {
   background: var(--navy); color: #fff; border-color: var(--navy);
@@ -184,8 +202,8 @@ h2 {
   padding: 22px;
   transition: border-color .15s, box-shadow .15s, background .15s;
 }
-.escolha:hover { border-color: var(--peri); box-shadow: var(--sh); }
-.escolha[aria-pressed="true"] { border-color: var(--navy); background: #fafbff; }
+.escolha:hover { border-color: var(--cinza); }
+.escolha[aria-pressed="true"] { border-color: var(--navy); background: var(--superficie); }
 
 .linha { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
 @media (max-width: 640px) { .linha { grid-template-columns: 1fr; } }
@@ -205,12 +223,12 @@ h2 {
   color: var(--tinta);
   transition: border-color .15s, box-shadow .15s;
 }
-.campo input:hover, .campo select:hover { border-color: #c7cde0; }
+.campo input:hover, .campo select:hover { border-color: #c9c9ce; }
 .campo input:focus, .campo select:focus {
   outline: none; border-color: var(--peri);
   box-shadow: 0 0 0 3px rgba(79,93,170,.16);
 }
-.campo input::placeholder { color: #9aa0bd; }
+.campo input::placeholder { color: #9b9ea8; }
 .campo .dica { display: block; margin-top: 6px; }
 .campo label .dica { display: inline; margin: 0; font-weight: 400; }
 .campo input[type="file"] { padding: 9px; background: var(--ice); }
@@ -233,7 +251,7 @@ h2 {
 .b-primario:hover:not(:disabled) { background: var(--navy-deep); }
 
 .b-fantasma { background: var(--superficie); color: var(--navy); border-color: var(--borda); }
-.b-fantasma:hover:not(:disabled) { border-color: var(--peri); background: #fafbff; }
+.b-fantasma:hover:not(:disabled) { border-color: var(--cinza); background: var(--ice); }
 
 .b-texto {
   background: none; border: 0; color: var(--cinza);
