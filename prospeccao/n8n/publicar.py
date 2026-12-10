@@ -368,14 +368,19 @@ if (r.acao === 'lista') {
   if (!linhas.length) return [{ json: { ok: false, erro: 'lista vazia' } }];
 
   const cab = linhas.shift();
-  // So as colunas que valem numa tela. A planilha baixada continua com as 61.
-  const QUER = ['CNPJ', 'Razão Social', 'Nome Fantasia', 'Contatos', 'E-mail',
-                'Instagram', 'Site', 'Cidade', 'Estado', 'CNAE', 'Atividade',
-                'Já Entregue?', 'Entregue Antes Em'];
+  // Todas as colunas do CSV, na ordem do CSV.
+  //
+  // O corte estava AQUI, no servidor: a tela tinha um botao "mostrar todas
+  // as colunas" que mostrava treze de sessenta e uma, porque as outras
+  // nunca chegavam nela. O cliente so via o resto abrindo o xlsx.
+  //
+  // Cabe numa requisicao so: ~1,9 KB por empresa, ~200 KB numa lista de
+  // 100, e o cacheLista guarda por chave. Coluna sem nome fica de fora --
+  // e o ponto e virgula sobrando no fim da linha.
   const idx = [];
-  QUER.forEach(function (nome) {
-    const i = cab.indexOf(nome);
-    if (i >= 0) idx.push({ i: i, nome: nome });
+  cab.forEach(function (nome, i) {
+    const n = String(nome === undefined ? '' : nome).trim();
+    if (n) idx.push({ i: i, nome: n });
   });
 
   const corpo = [];
@@ -410,7 +415,11 @@ const pedidos = limpa('Lê pedidos').filter(function (p) { return p.pedido_id; }
              // andamento ao vivo, empurrado pela ponte a cada 15s
              processadas: Number(p.processadas || 0),
              listas_prontas: Number(p.listas_prontas || 0),
-             listas: Number(p.listas || 0),
+             // listas_total, e nao listas: a chave estava declarada DUAS
+             // vezes neste objeto, e a de baixo (o vetor de arquivos)
+             // vencia em silencio. A tela caia sempre no palpite
+             // total/100 e dizia "lista 2 de 4" onde havia 3.
+             listas_total: Number(p.listas || 0),
              listas: (porPedido[p.pedido_id] || []).sort(function (a, b) {
                return a.fatia - b.fatia ||
                       String(a.formato).localeCompare(String(b.formato)); }) };

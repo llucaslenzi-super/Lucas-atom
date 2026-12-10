@@ -219,7 +219,24 @@
   <footer class="painel-rodape" id="painel-rodape"></footer>
 </section>
 
+<!-- A ficha de uma empresa. Fica FORA do #corpo-listas de propósito: aquele
+     pedaço é refeito inteiro a cada 10 s pela atualização automática, e a
+     ficha fecharia sozinha na mão de quem está lendo. -->
+<section id="ficha" class="ficha" hidden aria-modal="true" role="dialog"
+         aria-labelledby="ficha-titulo">
+  <header class="ficha-topo">
+    <div>
+      <h2 id="ficha-titulo"></h2>
+      <span class="dica" id="ficha-sub"></span>
+    </div>
+    <button class="painel-fechar" id="ficha-fechar" type="button"
+            aria-label="fechar">&times;</button>
+  </header>
+  <div class="ficha-corpo" id="ficha-corpo"></div>
+</section>
+
 <script>
+var COLUNAS_INFO = /*{{COLUNAS}}*/;
 (function () {
   "use strict";
 
@@ -1063,7 +1080,10 @@
   function progresso(p) {
     var alvo = +p.total || 0;
     var feitas = +p.processadas || 0;
-    var listas = +p.listas || (alvo ? Math.ceil(alvo / 100) : 0);
+    // Quantas listas a VM disse que vai gerar. O palpite total/100 só
+    // vale enquanto ela não disse — ele erra quando a planilha perde
+    // CNPJs no dígito verificador ou o filtro esgota antes.
+    var listas = +p.listas_total || (alvo ? Math.ceil(alvo / 100) : 0);
     var prontas = +p.listas_prontas || 0;
     var sabe = alvo > 0 && feitas > 0;
     var pct = sabe ? Math.max(2, Math.min(99, Math.round(feitas / alvo * 100))) : 0;
@@ -1334,6 +1354,7 @@
   }
 
   function fechaPainel() {
+    fechaFicha();
     E("painel").hidden = true;
     painelAberto = null;
     document.body.style.overflow = "";
@@ -1342,13 +1363,41 @@
 
   E("painel-fechar").addEventListener("click", fechaPainel);
   document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape" && !E("painel").hidden) fechaPainel();
+    if (ev.key !== "Escape") return;
+    // Uma camada por vez, de cima para baixo: quem abriu a ficha e aperta
+    // Escape quer voltar à lista, não perder a lista.
+    if (!E("ficha").hidden) return fechaFicha();
+    if (!E("painel").hidden) fechaPainel();
   });
   E("painel-colunas").addEventListener("click", function () {
     var todas = E("painel").classList.toggle("todas");
     this.textContent = todas ? "Mostrar só o essencial" : "Mostrar todas as colunas";
   });
   E("painel-busca").addEventListener("input", filtraPainel);
+
+  // Delegado no corpo: desenhaPainel troca o innerHTML inteiro a cada lista,
+  // e um ouvinte por linha morreria junto.
+  E("painel-corpo").addEventListener("click", function (ev) {
+    // Selecionar um CNPJ para copiar termina num clique. Sem esta guarda,
+    // copiar o número abre a ficha na cara de quem só queria copiar.
+    var sel = window.getSelection();
+    if (sel && String(sel).trim()) return;
+    abreDaLinha(ev.target);
+  });
+  E("painel-corpo").addEventListener("keydown", function (ev) {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    var tr = ev.target.closest && ev.target.closest("tbody tr");
+    if (!tr) return;
+    ev.preventDefault();
+    abreDaLinha(tr);
+  });
+
+  function abreDaLinha(alvo) {
+    var tr = alvo && alvo.closest && alvo.closest("tbody tr");
+    if (!tr || !tr._dados) return;
+    var r = cacheLista[painelAberto];
+    if (r) abreFicha(r.colunas || [], tr._dados, tr);
+  }
 
   function desenhaPainel(r) {
     var cols = r.colunas || [], linhas = r.linhas || [];
@@ -1368,7 +1417,7 @@
     h += "</tr></thead><tbody>";
     linhas.forEach(function (l) {
       var rep = iMarca >= 0 && String(l[iMarca] || "").toUpperCase() === "SIM";
-      h += "<tr" + (rep ? " class='repetida'" : "") + ">";
+      h += "<tr tabindex='0'" + (rep ? " class='repetida'" : "") + ">";
       l.forEach(function (v, i) {
         var t = String(v == null ? "" : v);
         h += "<td class='" + (extra[i] ? "extra " : "") + (t ? "" : "vazio")
@@ -1378,6 +1427,13 @@
       h += "</tr>";
     });
     E("painel-corpo").innerHTML = h + "</tbody></table>";
+    // Guardado uma vez, usado a cada tecla: com 74 colunas, normalizar o
+    // texto da linha a cada toque na busca é trabalho jogado fora. E a
+    // linha guarda os próprios dados, para a ficha não reprocurar nada.
+    E("painel-corpo").querySelectorAll("tbody tr").forEach(function (tr, i) {
+      tr._dados = linhas[i];
+      tr._busca = semAcento(tr.textContent);
+    });
     // Guardado à parte: a busca reescreve o contador a cada tecla, e a nota
     // das repetidas sumia junto.
     var repetidas = iMarca < 0 ? 0 : linhas.filter(function (l) {
@@ -1393,7 +1449,7 @@
     var trs = E("painel-corpo").querySelectorAll("tbody tr");
     var achou = 0;
     trs.forEach(function (tr) {
-      var ok = !q || semAcento(tr.textContent).indexOf(q) >= 0;
+      var ok = !q || (tr._busca || semAcento(tr.textContent)).indexOf(q) >= 0;
       tr.hidden = !ok;
       achou += ok;
     });
@@ -1401,6 +1457,113 @@
     el.textContent = (q ? achou + " de " + trs.length : trs.length) + " empresas"
                    + (el.dataset.nota || "");
   }
+
+  // ───────── a ficha de uma empresa ─────────
+  // A lista entregue tem 74 colunas. Numa tabela isso são 9.000 px de
+  // largura — ninguém lê. A tabela mostra o que serve para RECONHECER a
+  // empresa; a ficha mostra tudo o que a planilha tem sobre ela, agrupado
+  // pelos mesmos blocos do exportador (COLUNAS_INFO sai do colunas.py, não
+  // é cópia: rótulo novo lá aparece aqui sozinho).
+  var fichaVeioDe = null;
+
+  function ehLink(v) { return /^https?:\/\//i.test(v); }
+
+  // AAAAMMDD e ISO viram dd/mm/aaaa. Só nas colunas que o COLUNAS_INFO diz
+  // que são data — ver o porquê em montar.py, DATAS.
+  function dataBr(x) {
+    var m = /^(\d{4})(\d{2})(\d{2})$/.exec(x) || /^(\d{4})-(\d{2})-(\d{2})/.exec(x);
+    if (!m) return null;
+    var a = +m[1], mes = +m[2], d = +m[3];
+    if (a < 1900 || a > 2200 || mes < 1 || mes > 12 || d < 1 || d > 31) return null;
+    return m[3] + "/" + m[2] + "/" + m[1];
+  }
+
+  function valorHtml(coluna, bruto) {
+    var v = String(bruto).trim();
+    var partes = COLUNAS_INFO.multi[coluna]
+      ? v.split(COLUNAS_INFO.sep).map(function (x) { return x.trim(); })
+          .filter(function (x) { return x; })
+      : [v];
+    var html = partes.map(function (x) {
+      if (COLUNAS_INFO.datas[coluna]) {
+        var d = dataBr(x);
+        if (d) return esc(d);
+      }
+      if (ehLink(x)) {
+        return "<a href='" + esc(x) + "' target='_blank' rel='noopener noreferrer'>"
+             + esc(x) + "</a>";
+      }
+      if (x.indexOf("@") > 0 && x.indexOf(" ") < 0) {
+        return "<a href='mailto:" + esc(x) + "'>" + esc(x) + "</a>";
+      }
+      // O Instagram vem como @arroba, não como endereço. O cliente quer
+      // clicar e ver o perfil, não copiar o nome e procurar na mão.
+      if (/^@[A-Za-z0-9._]{1,30}$/.test(x)) {
+        return "<a href='https://instagram.com/" + esc(x.slice(1))
+             + "' target='_blank' rel='noopener noreferrer'>" + esc(x) + "</a>";
+      }
+      return esc(x);
+    });
+    // Um valor só não vira lista: "Porte: MÉDIA" com marcador fica ridículo.
+    if (html.length === 1) return html[0];
+    return "<ul class='muitos'><li>" + html.join("</li><li>") + "</li></ul>";
+  }
+
+  function abreFicha(cols, linha, tr) {
+    var achar = function (nome) {
+      var i = cols.indexOf(nome);
+      return i < 0 ? "" : String(linha[i] == null ? "" : linha[i]).trim();
+    };
+    var porBloco = {}, soltos = [];
+    cols.forEach(function (c, i) {
+      var v = String(linha[i] == null ? "" : linha[i]).trim();
+      if (!v) return;                     // campo vazio não ganha linha
+      var b = COLUNAS_INFO.de[c];
+      if (!b) { soltos.push([c, v]); return; }
+      (porBloco[b] = porBloco[b] || []).push([c, v]);
+    });
+
+    E("ficha-titulo").textContent = achar("Razão Social")
+                                 || achar("Nome Fantasia") || "empresa";
+    var cid = achar("Cidade"), uf = achar("Estado");
+    E("ficha-sub").textContent = [achar("CNPJ"),
+                                  cid && uf ? cid + "/" + uf : (cid || uf)]
+                                 .filter(Boolean).join(" · ");
+
+    var h = "";
+    var desenha = function (titulo, campos, recolhido) {
+      if (!campos || !campos.length) return;
+      h += "<details class='bloco'" + (recolhido ? "" : " open") + ">"
+         + "<summary>" + esc(titulo)
+         + "<span class='quantos'>" + campos.length + "</span></summary><dl>";
+      campos.forEach(function (par) {
+        h += "<dt>" + esc(par[0]) + "</dt><dd>" + valorHtml(par[0], par[1]) + "</dd>";
+      });
+      h += "</dl></details>";
+    };
+    COLUNAS_INFO.blocos.forEach(function (b) {
+      desenha(b[1], porBloco[b[0]], b[2]);
+    });
+    // Coluna que o colunas.py não conhece ainda não pode sumir da tela.
+    desenha("Outros campos", soltos, 1);
+
+    E("ficha-corpo").innerHTML = h;
+    E("ficha-corpo").scrollTop = 0;
+    fichaVeioDe = tr || null;
+    E("ficha").hidden = false;
+    E("ficha-fechar").focus();
+  }
+
+  function fechaFicha() {
+    if (E("ficha").hidden) return;
+    E("ficha").hidden = true;
+    // O foco volta para a linha de onde a ficha saiu: sem isso ele cai no
+    // começo da página e quem usa teclado perde o lugar na lista.
+    if (fichaVeioDe && document.body.contains(fichaVeioDe)) fichaVeioDe.focus();
+    fichaVeioDe = null;
+  }
+
+  E("ficha-fechar").addEventListener("click", fechaFicha);
 
   // ───────── entregues ─────────
   E("b-buscar").addEventListener("click", buscarEntregue);

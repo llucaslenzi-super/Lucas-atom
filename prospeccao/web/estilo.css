@@ -542,6 +542,79 @@ h2 {
 .lista-op .op.filha .rot { padding-left: 0; }
 .lista-op .op.filha .cod { padding-left: 14px; min-width: 76px; }
 
+/* ---------- a ficha de uma empresa ---------- */
+/* Gaveta por cima do painel, pela direita. Mostra os campos NÃO VAZIOS da
+   empresa agrupados pelos mesmos blocos do exportador — é a resposta ao
+   "mostra todas as colunas que o xls tem": numa tabela de 74 colunas
+   ninguém lê nada, numa ficha dá para ler tudo. */
+.ficha {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 70;
+  width: min(520px, 100%);
+  background: var(--superficie);
+  border-left: 1px solid var(--borda);
+  box-shadow: var(--sh-lg);
+  display: flex; flex-direction: column;
+}
+.ficha-topo {
+  flex-shrink: 0;
+  display: flex; align-items: flex-start; gap: 14px;
+  padding: 16px 20px;
+  background: var(--navy); color: #fff;
+}
+.ficha-topo h2 { color: #fff; font-size: 16px; line-height: 1.3; }
+.ficha-topo .dica { color: rgba(255,255,255,.76); display: block; margin-top: 3px; }
+.ficha-topo .painel-fechar { flex-shrink: 0; }
+
+.ficha-corpo { flex: 1; overflow: auto; padding: 4px 0 28px; }
+
+.ficha .bloco { border-bottom: 1px solid var(--borda); }
+.ficha summary {
+  display: flex; align-items: center; gap: 9px;
+  padding: 13px 20px;
+  font-size: 12px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--cinza);
+  cursor: pointer; list-style: none;
+}
+.ficha summary::-webkit-details-marker { display: none; }
+/* A seta é feita à mão: a nativa muda de desenho em cada navegador. */
+.ficha summary::before {
+  content: "›"; font-size: 15px; line-height: 1;
+  transition: transform .15s ease;
+}
+.ficha details[open] > summary::before { transform: rotate(90deg); }
+.ficha summary:hover { color: var(--navy); background: var(--ice); }
+.ficha summary:focus-visible { outline: 2px solid var(--peri); outline-offset: -2px; }
+.ficha .quantos {
+  margin-left: auto;
+  font-weight: 400; letter-spacing: 0; text-transform: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rótulo em cima, valor embaixo: em duas colunas, "Histórico (26
+   trimestres)" espreme o valor num filete de 180 px. */
+.ficha dl { margin: 0; padding: 0 20px 16px; }
+.ficha dt {
+  font-size: 11.5px; color: var(--cinza);
+  margin-top: 13px; margin-bottom: 2px;
+}
+.ficha dd {
+  margin: 0; font-size: 13.5px; color: var(--tinta);
+  overflow-wrap: anywhere;
+}
+.ficha dd a { color: var(--peri); }
+/* Os campos multivalor quebram no ';': "Contatos" com cinco telefones era
+   uma linha esmagada com reticências na tabela. */
+.ficha .muitos { margin: 0; padding-left: 17px; }
+.ficha .muitos li { margin-top: 2px; }
+/* "Histórico (26 trimestres)" são 26 linhas de "NAO POSSUI" e empurra o
+   resto da ficha para fora da tela. Rolagem em vez de corte: nada fica
+   escondido, e a barrinha avisa que tem mais. */
+.ficha .muitos { max-height: 186px; overflow: auto; }
+
+@media (max-width: 560px) {
+  .ficha { width: 100%; border-left: 0; }
+}
+
 /* ---------- a lista em tela cheia ---------- */
 /* Fora do pedaço que a atualização automática reconstrói: assim ela não
    tem como fechar sozinha, que era o defeito. E uma rolagem só — antes
@@ -610,9 +683,16 @@ h2 {
 .painel tr.repetida td { background: color-mix(in srgb, var(--mint) 22%, transparent); }
 .painel tr.repetida td:first-child { background: color-mix(in srgb, var(--mint) 30%, #fff); }
 .painel .vazio { color: #b5bad0; }
+/* A linha abre a ficha, então ela é um controle: cursor de mão, alcançável
+   pelo teclado e com anel de foco visível. */
+.painel tbody tr { cursor: pointer; }
+.painel tbody tr:focus-visible {
+  outline: 2px solid var(--peri); outline-offset: -2px;
+}
 
-/* Seis colunas por padrão. As outras cinco só com "mostrar todas" — assim a
-   tabela cabe sem rolagem horizontal na maioria das telas. */
+/* Seis colunas por padrão. A lista entregue traz ~74, e com todas abertas a
+   tabela passa de 9.000 px: a tabela serve para RECONHECER a empresa, e é a
+   ficha que mostra o resto. */
 .painel .extra { display: none; }
 .painel.todas .extra { display: table-cell; }
 

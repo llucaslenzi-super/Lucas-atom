@@ -226,6 +226,25 @@ SABOTAGENS += [
     ("css morto volta a ficar no arquivo", "web/estilo.css",
      "/* ---------- pílulas ---------- */",
      ".gaveta { margin-top: 10px; }\n\n/* ---------- pílulas ---------- */"),
+    # A ficha. Dezembro/2026: o cliente passou a ver as ~74 colunas da
+    # planilha sem sair da tela.
+    ("servidor volta a cortar as colunas da lista", "n8n/publicar",
+     "const idx = [];\n  cab.forEach(function (nome, i) {",
+     "const QUER = ['CNPJ'];\n  const idx = [];\n  cab.forEach(function (nome, i) {"),
+    ("mapa da ficha vira lista a mao e perde uma coluna", "web/montar",
+     '        "de": de,', '        "de": {k: v for k, v in de.items() if k != "Contatos"},'),
+    ("bloco do exportador fica sem nome de tela", "web/montar",
+     '    "procedencia": "Procedência do dado",', ""),
+    # O CNPJ Base tem oito digitos, como AAAAMMDD. Declarar data por COLUNA e
+    # nao adivinhar pelo valor e o que impede 20130304 virar 04/03/2013.
+    ("coluna de data deixa de ser declarada", "web/montar",
+     '        "datas": datas,', '        "datas": {},'),
+    ("Escape passa a fechar a lista antes da ficha", "web/app.html",
+     'if (!E("ficha").hidden) return fechaFicha();',
+     'if (false) return fechaFicha();'),
+    ("fechar a lista deixa a ficha orfa na tela", "web/app.html",
+     "  function fechaPainel() {\n    fechaFicha();",
+     "  function fechaPainel() {"),
 ]
 
 def _arquivo(mod):

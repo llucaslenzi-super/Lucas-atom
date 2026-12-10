@@ -5,6 +5,8 @@ O que estes testes guardam é a coisa que quebra em silêncio e só aparece na
 frente do cliente: um texto que ninguém mediu e ninguém lê, um wordmark
 esmagado, ou uma página que foi publicada sem estilo nenhum.
 """
+import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -229,3 +231,85 @@ def test_o_css_nao_tem_classe_que_ninguem_usa():
     assert len(classes) > 60, "o extrator de classes parou de achar o CSS"
     orfas = [c for c in classes if c not in HTML]
     assert not orfas, "classe no CSS que o app.html não usa: " + ", ".join(orfas)
+
+
+# ─────────────────────────────── a ficha da empresa
+
+sys.path.insert(0, str(RAIZ / "cnpj"))
+import colunas as COL      # noqa: E402
+from montar import colunas_info, DATAS, TITULO_BLOCO   # noqa: E402
+
+INFO = json.loads(colunas_info())
+
+
+def test_o_servidor_manda_a_lista_inteira():
+    """
+    O corte morava no nó Monta, não na tela: o botão "mostrar todas as
+    colunas" mostrava treze de setenta, porque as outras nunca saíam do
+    servidor. Quem corta de novo tem que ser pego aqui.
+    """
+    os.environ.setdefault("N8N_JWT", "teste")
+    os.environ.setdefault("APP_SENHA", "teste")
+    os.environ.setdefault("PONTE_TOKEN", "teste")
+    sys.path.insert(0, str(RAIZ / "n8n"))
+    import publicar                                     # noqa: E402
+    js = [n for n in publicar.apiwf["nodes"]
+          if n["name"] == "Monta"][0]["parameters"]["jsCode"]
+    assert "cab.forEach" in js, "o Monta deixou de montar do cabeçalho do CSV"
+    assert "QUER" not in js, "voltou a lista branca de colunas no servidor"
+
+
+def test_o_mapa_da_ficha_sai_do_colunas_py():
+    """
+    COLUNAS_INFO é GERADO do exportador, nunca copiado: coluna nova na
+    planilha aparece na ficha sozinha. Se alguém transformar isso numa
+    lista à mão, ela some da tela sem ninguém ver.
+    """
+    assert set(INFO["de"]) == set(COL.ROTULOS.values())
+    assert set(INFO["multi"]) == {COL.ROTULOS[c] for c in COL.MULTIVALOR}
+    assert [b[0] for b in INFO["blocos"]] == list(COL.BLOCOS)
+    assert INFO["sep"] == COL.SEPARADOR["csv"]
+
+
+def test_todo_bloco_do_exportador_tem_nome_de_tela():
+    """Bloco novo no colunas.py sem nome aqui sumiria calado da ficha."""
+    assert set(TITULO_BLOCO) == set(COL.BLOCOS)
+
+
+def test_data_e_declarada_por_coluna_e_nao_adivinhada_pelo_valor():
+    """
+    A armadilha medida: 'oito dígitos' também descreve o CNPJ Base — 50 de
+    50 linhas de uma lista real. Uma regra pelo valor transformaria o CNPJ
+    base 20130304 em 04/03/2013 na cara do cliente.
+    """
+    for campo in DATAS:
+        assert campo in COL.ROTULOS, campo
+    assert set(INFO["datas"]) == {COL.ROTULOS[c] for c in DATAS}
+    assert COL.ROTULOS["cnpj_base"] not in INFO["datas"]
+    assert COL.ROTULOS["cnpj"] not in INFO["datas"]
+
+
+def test_a_ficha_fica_fora_do_pedaco_que_se_refaz():
+    """
+    #corpo-listas é reconstruído inteiro a cada 10 s pela atualização
+    automática. A ficha ali dentro fecharia sozinha na mão de quem lê — foi
+    exatamente esse o defeito antigo do painel.
+    """
+    depois = HTML.split('<div id="corpo-listas">', 1)[1]
+    fecha = depois.split("</main>", 1)[0]
+    assert 'id="ficha"' not in fecha
+    assert 'id="ficha"' in HTML
+
+
+def test_escape_fecha_uma_camada_por_vez():
+    """Quem abriu a ficha e aperta Escape quer voltar à lista, não perdê-la."""
+    bloco = HTML.split('if (ev.key !== "Escape") return;', 1)[1].split("});", 1)[0]
+    # Cada camada é CONSULTADA antes de ser fechada. Conferir só a ordem das
+    # chamadas deixava passar um `if (false) return fechaFicha()` — a
+    # auditoria pegou isto, o teste não.
+    assert re.search(r'E\("ficha"\)\.hidden[^;]*fechaFicha\(\)', bloco)
+    assert re.search(r'E\("painel"\)\.hidden[^;]*fechaPainel\(\)', bloco)
+    assert bloco.index('E("ficha")') < bloco.index('E("painel")')
+    # e fechar o painel leva a ficha junto, senão ela fica órfã na tela
+    fechar = HTML.split("function fechaPainel()", 1)[1].split("\n  }", 1)[0]
+    assert "fechaFicha()" in fechar
