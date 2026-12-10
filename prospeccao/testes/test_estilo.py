@@ -242,21 +242,61 @@ from montar import colunas_info, DATAS, TITULO_BLOCO   # noqa: E402
 INFO = json.loads(colunas_info())
 
 
+def _sem_comentario(js: str) -> str:
+    """
+    Comentário é prosa, e prosa colide com código. Já aconteceu três vezes
+    aqui: um comentário com "--ice-deep:" engoliu um token, um que citava
+    "Playfair" derrubou o teste que proíbe Playfair, e um que dizia
+    "QUALQUER" reprovou o teste que proíbe "QUER". Procura-se no código.
+    """
+    js = re.sub(r"/\*.*?\*/", "", js, flags=re.S)
+    return re.sub(r"(?m)//.*$", "", js)
+
+
+def _monta() -> str:
+    """O código do nó que decide o que a tela recebe. Publicar não acontece."""
+    os.environ.setdefault("N8N_JWT", "teste")
+    os.environ.setdefault("APP_SENHA", "teste")
+    os.environ.setdefault("PONTE_TOKEN", "teste")
+    sys.path.insert(0, str(RAIZ / "n8n"))
+    import publicar                                     # noqa: E402
+    return [n for n in publicar.apiwf["nodes"]
+            if n["name"] == "Monta"][0]["parameters"]["jsCode"]
+
+
 def test_o_servidor_manda_a_lista_inteira():
     """
     O corte morava no nó Monta, não na tela: o botão "mostrar todas as
     colunas" mostrava treze de setenta, porque as outras nunca saíam do
     servidor. Quem corta de novo tem que ser pego aqui.
     """
-    os.environ.setdefault("N8N_JWT", "teste")
-    os.environ.setdefault("APP_SENHA", "teste")
-    os.environ.setdefault("PONTE_TOKEN", "teste")
-    sys.path.insert(0, str(RAIZ / "n8n"))
-    import publicar                                     # noqa: E402
-    js = [n for n in publicar.apiwf["nodes"]
-          if n["name"] == "Monta"][0]["parameters"]["jsCode"]
+    js = _sem_comentario(_monta())
     assert "cab.forEach" in js, "o Monta deixou de montar do cabeçalho do CSV"
     assert "QUER" not in js, "voltou a lista branca de colunas no servidor"
+    # O invariante de verdade, que nenhum nome de variável captura: a coluna
+    # entra se — e só se — tiver nome. Qualquer outra condição ali é um
+    # corte, com ou sem lista branca.
+    porta = re.search(r"if \(([^)]*)\) idx\.push", js)
+    assert porta, "o push de coluna mudou de forma"
+    assert porta.group(1).strip() == "n", \
+        "o servidor voltou a filtrar coluna: if (" + porta.group(1) + ")"
+
+
+def test_a_aba_entregues_tem_o_ramo_que_responde():
+    """
+    Ela nunca funcionou. A tela sempre pediu r.achados e o nó Monta nunca
+    teve o ramo: devolvia o payload de pedidos, e a tela lia "ainda não foi
+    entregue a nenhum cliente" para QUALQUER cnpj — inclusive para um que
+    tinha acabado de sair numa lista. Um ano de respostas erradas numa
+    pergunta que existe para evitar entregar a mesma empresa duas vezes.
+    """
+    js = _sem_comentario(_monta())
+    assert "r.acao === 'entregues'" in js
+    ramo = js.split("r.acao === 'entregues'", 1)[1].split("if (r.acao", 1)[0]
+    assert "limpa('Lê entregues')" in ramo, "o ramo não lê o nó que busca"
+    assert "achados" in ramo
+    # e a tela continua pedindo exatamente isso
+    assert 'chamar("entregues"' in HTML and "r.achados" in HTML
 
 
 def test_o_mapa_da_ficha_sai_do_colunas_py():

@@ -337,6 +337,25 @@ const limpa = function (nome) {
 };
 if (r.acao === 'entrar') return [{ json: { ok: true } }];
 
+if (r.acao === 'entregues') {
+  // Esta aba nunca funcionou: a tela sempre pediu r.achados e este no
+  // nunca teve o ramo, entao devolvia o payload de pedidos e a tela lia
+  // "ainda nao foi entregue a nenhum cliente" para QUALQUER cnpj --
+  // inclusive para um que tinha acabado de sair numa lista.
+  //
+  // O 'Lê entregues' ja busca pela raiz (os 8 primeiros digitos, que sao
+  // a empresa; as filiais compartilham). So faltava ler o que ele trouxe.
+  const achados = limpa('Lê entregues')
+    .filter(function (e) { return e.cnpj; })
+    .sort(function (a, b) {
+      return String(b.entregue_em).localeCompare(String(a.entregue_em)); })
+    .map(function (e) {
+      return { cliente: e.cliente, entregue_em: e.entregue_em,
+               lote: e.lote, cnpj: e.cnpj };
+    });
+  return [{ json: { ok: true, achados: achados } }];
+}
+
 if (r.acao === 'lista') {
   // Abre na tela a MESMA lista que foi entregue: o CSV guardado aqui, nao
   // uma segunda consulta a base. O que a pessoa ve e o que ela baixa.

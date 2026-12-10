@@ -245,6 +245,17 @@ SABOTAGENS += [
     ("fechar a lista deixa a ficha orfa na tela", "web/app.html",
      "  function fechaPainel() {\n    fechaFicha();",
      "  function fechaPainel() {"),
+    # O corte de colunas: a sabotagem tem de ser um corte DE VERDADE, nao
+    # so o nome QUER de volta -- senao ela testa o teste, nao o servidor.
+    ("servidor volta a filtrar coluna por nome", "n8n/publicar",
+     "    if (n) idx.push({ i: i, nome: n });",
+     "    if (n && ['CNPJ', 'Razão Social'].indexOf(n) >= 0)"
+     " idx.push({ i: i, nome: n });"),
+    # A aba Entregues: nunca respondeu certo ate 12/2026.
+    ("aba Entregues volta a responder o payload de pedidos", "n8n/publicar",
+     "if (r.acao === 'entregues') {", "if (false) {"),
+    ("ramo de entregues deixa de ler o no que busca", "n8n/publicar",
+     "const achados = limpa('Lê entregues')", "const achados = [].concat("),
 ]
 
 def _arquivo(mod):
