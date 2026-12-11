@@ -13,8 +13,7 @@ Pasta base (padrão ~/Sebrae, ou variável SEBRAE_PASTA):
         status.json                  em que etapa está
         1-relatorio/                 .docx gerado
         2-assinado/                  tu solta o PDF assinado (ZapSign)
-        3-foco/                      relatório de interação (o robô baixa do FOCO/Salesforce)
-        4-nf/                        tu solta a NF depois da aprovação
+        3-nf/                        tu solta a NF depois da aprovação
 
 Comandos:
   preparar <pasta do contrato>       cria as pastas das parcelas
@@ -36,7 +35,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 BASE = Path(os.environ.get("SEBRAE_PASTA", Path.home() / "Sebrae")).expanduser()
-SUBPASTAS = ("1-relatorio", "2-assinado", "3-foco", "4-nf")
+SUBPASTAS = ("1-relatorio", "2-assinado", "3-nf")
 EVENTOS = ("salesforce", "enviado", "aprovado", "nf_inserida", "pago")
 PRAZO_DOCS_DIAS = 10  # carta contrato: NF + docs em até 10 dias corridos do término
 
@@ -162,11 +161,11 @@ def etapa(pasta: Path) -> tuple[str, str]:
     if not arquivos(pasta / "2-assinado", (".pdf",)):
         return "assinatura", "assinar no ZapSign e soltar o PDF em 2-assinado/"
     if not st.get("enviado"):
-        return "envio", "rodar `robo` (FOCO no Salesforce + SE Suite)"
+        return "envio", "rodar `robo` (Salesforce + SE Suite)"
     if not st.get("aprovado"):
         return "aprovacao", "aguardando aprovação do Sebrae"
-    if not arquivos(pasta / "4-nf", (".pdf", ".xml")):
-        return "nf", "emitir a NF e soltar em 4-nf/"
+    if not arquivos(pasta / "3-nf", (".pdf", ".xml")):
+        return "nf", "emitir a NF e soltar em 3-nf/"
     if not st.get("nf_inserida"):
         return "insere_nf", "rodar `robo` (inserir NF)"
     return "pagamento", "aguardando pagamento (até 30 dias da aprovação)"
@@ -228,18 +227,15 @@ def cmd_robo(args):
             if cod == "envio":
                 st = ler(pasta / "status.json")
                 if not st.get("salesforce"):
-                    r.foco_registrar_interacao(sf, contrato, parcela, pasta / "3-foco")
-                    robo.esperar_play("Confere a interação registrada no FOCO. Tá certo?", "Confirmar")
+                    r.salesforce_marcar(sf, contrato, parcela)
+                    robo.esperar_play("Confere a marcação no Salesforce. Tá certo?", "Confirmar")
                     cmd_marcar(argparse.Namespace(pasta=str(pasta), evento="salesforce", data=hoje))
-                foco = arquivos(pasta / "3-foco")
-                if not foco:
-                    sys.exit("✗ Falta o relatório de interação (FOCO) em 3-foco/.")
-                anexos = arquivos(pasta / "2-assinado", (".pdf",)) + foco
+                anexos = arquivos(pasta / "2-assinado", (".pdf",))
                 r.sesuite_enviar_relatorio(se, contrato, parcela, anexos)
                 robo.esperar_play("Confere o processo no SE Suite antes de enviar.", "Enviar")
                 cmd_marcar(argparse.Namespace(pasta=str(pasta), evento="enviado", data=hoje))
             else:
-                nf = arquivos(pasta / "4-nf", (".pdf", ".xml"))[0]
+                nf = arquivos(pasta / "3-nf", (".pdf", ".xml"))[0]
                 r.sesuite_inserir_nf(se, contrato, parcela, nf)
                 robo.esperar_play("Confere a NF anexada antes de devolver.", "Devolver")
                 cmd_marcar(argparse.Namespace(pasta=str(pasta), evento="nf_inserida", data=hoje))
