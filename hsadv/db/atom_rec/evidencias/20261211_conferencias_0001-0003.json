@@ -1,0 +1,56 @@
+[
+  {
+    "conferencia_0001": {
+      "teto": 50,
+      "config": 14,
+      "tabelas": [
+        "config",
+        "contato",
+        "envio",
+        "evento",
+        "migracao",
+        "numero_liberado",
+        "sessao_canal"
+      ],
+      "migracao": true,
+      "agente_e_atom": true,
+      "agente_apaga_envio": false,
+      "agente_grava_envio": true,
+      "service_role_usa_esquema": false,
+      "agente_executa_contato_id": true,
+      "chaves_estrangeiras_para_fora": 0
+    }
+  },
+  {
+    "conferencia_0002": {
+      "migracao": true,
+      "ficha_chaves": [
+        "agendamentos",
+        "contato",
+        "conversas",
+        "documentos_recebidos",
+        "pedidos",
+        "perfil",
+        "primeiro_nome",
+        "resumos",
+        "ultima_conversa_em",
+        "ultima_transferencia",
+        "ultima_triagem"
+      ],
+      "memoria_sessao": true,
+      "agente_apaga_memoria": false,
+      "agente_executa_ficha": true,
+      "visoes_fora_dependentes": 0
+    }
+  },
+  {
+    "conferencia_0003": {
+      "linhas": 0,
+      "despacho": true,
+      "migracao": true,
+      "agente_executa_pegar": true,
+      "agente_apaga_despacho": false,
+      "agente_grava_despacho": true
+    }
+  }
+]

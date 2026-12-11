@@ -1,0 +1,407 @@
+{
+  "id": "LmwyGvOpxPKm4rrU",
+  "name": "ATOM · Banco · Scripts",
+  "description": null,
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-12-11T17:27:02.881Z",
+  "updatedAt": "2026-12-11T17:28:45.777Z",
+  "isArchived": false,
+  "versionId": "04fdd7d2-4699-450a-bdbe-f4ba8965e1af",
+  "versionCounter": 2,
+  "sourceWorkflowId": null,
+  "triggerCount": 1,
+  "nodes": [
+    {
+      "id": "13f12b2d-baec-43d0-9e97-4bc6c3d9c593",
+      "name": "Pedido",
+      "webhookId": "40b2f249-0599-41e4-95cf-a49d47c38f89",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "atom-banco-scripts",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "yfhCGWHbAXIfsCXN",
+          "name": "ATOM · Banco · Token"
+        }
+      }
+    },
+    {
+      "id": "48c594fd-a7a0-41f5-a75f-5c027cc1f61f",
+      "name": "Qual passo?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 6,
+        "output": "={{ [\"inventario\", \"impressao\", \"0001\", \"0002\", \"0003\", \"0004\"].indexOf($json.query.passo) }}"
+      }
+    },
+    {
+      "id": "328487e1-af51-4e6a-8d72-2a8811890387",
+      "name": "Inventário",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "executeOnce": true,
+      "position": [
+        560,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- ATOM · Inventário do banco do cliente (E1.0 do plano 08)\n-- Só leitura e só catálogo: nomes, contagens, tamanhos e configurações. Nenhum dado de pessoa,\n-- de conversa ou de processo. Responde uma linha com um jsonb.\nwith\nesq as (\n  select n.oid, n.nspname, pg_get_userbyid(n.nspowner) as dono\n    from pg_namespace n\n   where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'\n),\nsupabase as (\n  select unnest(array['auth', 'storage', 'realtime', 'supabase_functions', 'supabase_migrations', 'extensions',\n                      'graphql', 'graphql_public', 'pgbouncer', 'vault', 'net', 'cron', 'pgsodium', 'pgsodium_masks', 'pgmq']) as nspname\n)\nselect jsonb_build_object(\n  'gerado_em', now(),\n  'versao_postgres', current_setting('server_version'),\n  'banco', current_database(),\n  'usuario_da_conexao', current_user,\n  'superusuario', (select rolsuper from pg_roles where rolname = current_user),\n\n  'esquemas', (\n    select jsonb_agg(jsonb_build_object(\n             'esquema', e.nspname, 'dono', e.dono,\n             'do_supabase', e.nspname in (select nspname from supabase),\n             'tabelas', (select count(*) from pg_class c where c.relnamespace = e.oid and c.relkind in ('r', 'p')),\n             'visoes', (select count(*) from pg_class c where c.relnamespace = e.oid and c.relkind in ('v', 'm')),\n             'funcoes', (select count(*) from pg_proc p where p.pronamespace = e.oid),\n             'linhas_estimadas', (select coalesce(sum(greatest(c.reltuples, 0)), 0)::bigint from pg_class c where c.relnamespace = e.oid and c.relkind in ('r', 'p')),\n             'tamanho_mb', (select round(coalesce(sum(pg_total_relation_size(c.oid)), 0) / 1048576.0, 1) from pg_class c where c.relnamespace = e.oid and c.relkind in ('r', 'p', 'm')))\n           order by e.nspname)\n      from esq e),\n\n  'tabelas_fora_do_supabase', (\n    select jsonb_agg(jsonb_build_object(\n             'objeto', n.nspname || '.' || c.relname, 'tipo', c.relkind,\n             'linhas_estimadas', greatest(c.reltuples, 0)::bigint,\n             'tamanho_mb', round(pg_total_relation_size(c.oid) / 1048576.0, 2),\n             'rls', c.relrowsecurity)\n           order by n.nspname, c.relname)\n      from pg_class c join pg_namespace n on n.oid = c.relnamespace\n     where c.relkind in ('r', 'p', 'v', 'm')\n       and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'\n       and n.nspname not in (select nspname from supabase)),\n\n  'papeis', (\n    select jsonb_agg(jsonb_build_object(\n             'papel', r.rolname, 'entra', r.rolcanlogin, 'super', r.rolsuper,\n             'pertence_a', (select jsonb_agg(g.rolname order by g.rolname) from pg_auth_members m join pg_roles g on g.oid = m.roleid where m.member = r.oid))\n           order by r.rolname)\n      from pg_roles r\n     where r.rolname !~ '^pg_'),\n\n  'extensoes', (select jsonb_agg(jsonb_build_object('nome', x.extname, 'esquema', x.extnamespace::regnamespace::text, 'versao', x.extversion) order by x.extname)\n                  from pg_extension x),\n\n  'gatilhos_de_evento', (select coalesce(jsonb_agg(jsonb_build_object('nome', t.evtname, 'evento', t.evtevent, 'ligado', t.evtenabled,\n                                                                      'funcao', t.evtfoid::regproc::text, 'tags', t.evttags) order by t.evtname), '[]'::jsonb)\n                           from pg_event_trigger t),\n\n  'publicacoes', (select coalesce(jsonb_agg(jsonb_build_object('nome', p.pubname, 'todas_as_tabelas', p.puballtables,\n                                                               'tabelas', (select count(*) from pg_publication_tables pt where pt.pubname = p.pubname)) order by p.pubname), '[]'::jsonb)\n                    from pg_publication p),\n\n  'privilegios_padrao', (select coalesce(jsonb_agg(jsonb_build_object('papel', pg_get_userbyid(d.defaclrole),\n                                                                      'esquema', coalesce(d.defaclnamespace::regnamespace::text, '(todos)'),\n                                                                      'tipo', d.defaclobjtype, 'acl', d.defaclacl::text)), '[]'::jsonb)\n                           from pg_default_acl d),\n\n  'gatilhos_por_esquema', (select coalesce(jsonb_object_agg(x.esquema, x.qtd), '{}'::jsonb) from (\n                             select n.nspname as esquema, count(*) as qtd\n                               from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace\n                              where not t.tgisinternal group by n.nspname) x),\n\n  'jobs_agendados', case when to_regclass('cron.job') is not null\n                         then query_to_xml('select jobid, jobname, schedule, active, database from cron.job order by jobid', false, false, '')::text end,\n\n  'esquemas_expostos_na_api', (select coalesce(jsonb_agg(c), '[]'::jsonb) from pg_roles r, unnest(r.rolconfig) c\n                                where r.rolname = 'authenticator' and c like 'pgrst.%'),\n\n  'conexoes', (select coalesce(jsonb_agg(jsonb_build_object('usuario', a.usename, 'aplicacao', a.application_name, 'estado', a.state, 'qtd', a.qtd)), '[]'::jsonb)\n                 from (select usename, application_name, state, count(*) as qtd from pg_stat_activity\n                        where datname = current_database() group by 1, 2, 3) a),\n\n  'objetos_atom', (select coalesce(jsonb_agg(x.nome), '[]'::jsonb) from (\n                     select nspname as nome from pg_namespace where nspname ilike 'atom%'\n                     union all select n.nspname || '.' || c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relname ilike 'atom%'\n                     union all select rolname from pg_roles where rolname ilike 'atom%') x),\n\n  'migracoes_recepcao', (select jsonb_agg(versao order by versao) from recepcao.migracao)\n) as inventario;\n",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "lbookMl7yMAJEkpW",
+          "name": "Postgres - Espelho AutoJur"
+        }
+      }
+    },
+    {
+      "id": "86c2ff87-66b9-4dea-82d1-8645e8f7573b",
+      "name": "Impressão digital",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "executeOnce": true,
+      "position": [
+        560,
+        150
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- ATOM · Impressão digital da estrutura do banco (E1.1 e E1.2 do plano 08)\n-- Só leitura e só catálogo. Para cada objeto fora de atom_rec, devolve o nome e o md5 da sua\n-- definição: colunas, visões, funções, restrições, índices, gatilhos e privilégios. Rodada antes e\n-- depois de cada migração da ATOM, a lista tem de sair idêntica, menos as exceções declaradas.\n-- Não lê nenhuma linha de dado.\nwith\nesq as (\n  select oid, nspname from pg_namespace\n   where nspname !~ '^pg_' and nspname not in ('information_schema', 'atom_rec')\n),\nitens as (\n  -- esquemas e seus privilégios\n  select e.nspname as esquema, 'esquema ' || e.nspname as item, md5(coalesce(n.nspacl::text, '')) as hash\n    from esq e join pg_namespace n on n.oid = e.oid\n  union all\n  -- tabelas, visões e sequências: tipo e privilégios\n  select e.nspname, 'rel ' || c.relname, md5(c.relkind::text || '|' || coalesce(c.relacl::text, '') || '|' || c.relrowsecurity::text)\n    from pg_class c join esq e on e.oid = c.relnamespace\n   where c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')\n  union all\n  -- colunas\n  select e.nspname, 'col ' || c.relname || '.' || a.attname,\n         md5(format_type(a.atttypid, a.atttypmod) || '|' || a.attnotnull::text || '|' || coalesce(pg_get_expr(d.adbin, d.adrelid), '') || '|' || coalesce(a.attacl::text, ''))\n    from pg_attribute a\n    join pg_class c on c.oid = a.attrelid\n    join esq e on e.oid = c.relnamespace\n    left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum\n   where a.attnum > 0 and not a.attisdropped and c.relkind in ('r', 'p', 'v', 'm', 'f')\n  union all\n  -- definição das visões\n  select e.nspname, 'visao ' || c.relname, md5(pg_get_viewdef(c.oid))\n    from pg_class c join esq e on e.oid = c.relnamespace\n   where c.relkind in ('v', 'm')\n  union all\n  -- funções: assinatura, corpo, segurança e privilégios\n  select e.nspname, 'funcao ' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',\n         md5(coalesce(p.prosrc, '') || '|' || p.prosecdef::text || '|' || coalesce(array_to_string(p.proconfig, ','), '') || '|' || coalesce(p.proacl::text, ''))\n    from pg_proc p join esq e on e.oid = p.pronamespace\n  union all\n  -- restrições\n  select e.nspname, 'restricao ' || c.relname || '.' || k.conname, md5(pg_get_constraintdef(k.oid))\n    from pg_constraint k join pg_class c on c.oid = k.conrelid join esq e on e.oid = c.relnamespace\n  union all\n  -- índices\n  select e.nspname, 'indice ' || i.relname, md5(pg_get_indexdef(i.oid))\n    from pg_index x join pg_class i on i.oid = x.indexrelid join esq e on e.oid = i.relnamespace\n  union all\n  -- gatilhos\n  select e.nspname, 'gatilho ' || c.relname || '.' || t.tgname, md5(pg_get_triggerdef(t.oid))\n    from pg_trigger t join pg_class c on c.oid = t.tgrelid join esq e on e.oid = c.relnamespace\n   where not t.tgisinternal\n  union all\n  -- papéis e a quem pertencem (global)\n  select '(papeis)', 'papel ' || r.rolname,\n         md5(r.rolcanlogin::text || '|' || r.rolsuper::text || '|' ||\n             coalesce((select string_agg(g.rolname, ',' order by g.rolname) from pg_auth_members m join pg_roles g on g.oid = m.roleid where m.member = r.oid), ''))\n    from pg_roles r where r.rolname !~ '^pg_'\n)\nselect jsonb_build_object(\n  'gerado_em', now(),\n  'por_esquema', (select jsonb_object_agg(esquema, jsonb_build_object('itens', qtd, 'md5', h)) from (\n                    select esquema, count(*) as qtd, md5(string_agg(item || '=' || hash, E'\\n' order by item)) as h\n                      from itens group by esquema) s),\n  'itens', (select jsonb_object_agg(esquema || ' :: ' || item, hash) from itens\n             where esquema in ('raw', 'sync', 'esp', 'briefing', 'recepcao', 'public', '(papeis)'))\n) as impressao_digital;\n",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "lbookMl7yMAJEkpW",
+          "name": "Postgres - Espelho AutoJur"
+        }
+      }
+    },
+    {
+      "id": "6fc654ab-577c-47bf-a736-8704afdb9662",
+      "name": "Aplicar 0001",
+      "disabled": true,
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "executeOnce": true,
+      "position": [
+        560,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- ATOM · atom_rec 0001 · Base do canal WhatsApp\n-- Versão 0.1, de 11/12/2026. Plano 08, etapa E1 (itens 8, 9, 15, 17, 19 e 48).\n--\n-- Separação (plano 08, E1):\n-- a) Tudo o que a ATOM cria fica no esquema atom_rec, com comentário começando por \"ATOM ·\" e\n--    registro em atom_rec.migracao. Nada é criado, alterado ou apagado nos esquemas raw, sync,\n--    esp, briefing e recepcao.\n-- b) Nenhuma chave estrangeira aponta para tabela de outro esquema e nenhuma visão lê tabela de\n--    outro esquema: as ligações com recepcao são pelo id, sem dependência no catálogo.\n-- c) Papel atom_rec_escrita: lê e grava em atom_rec, sem apagar. É dado ao usuário recepcao_agente,\n--    que o n8n da VPS já usa. Desfaz com 0001_desfazer.sql.\n-- d) Trava curta: se algum objeto estiver travado por outro processo, a migração desiste em 5 s.\n-- e) Idempotente; roda numa única transação, pelo workflow ATOM · Banco · Scripts.\n\nselect set_config('lock_timeout', '5s', true), set_config('statement_timeout', '60s', true);\n\ncreate schema if not exists atom_rec;\ncomment on schema atom_rec is 'ATOM · Agente de recepção no WhatsApp (Evolution): configuração, contatos, envios, eventos, memória e despacho. Tudo o que a ATOM criou neste banco está aqui.';\n\ncreate table if not exists atom_rec.migracao (\n  versao text primary key,\n  descricao text not null,\n  aplicada_em timestamptz not null default now()\n);\ncomment on table atom_rec.migracao is 'ATOM · Migrações aplicadas pela ATOM neste banco.';\n\ndo $$\nbegin\n  if not exists (select 1 from pg_roles where rolname = 'atom_rec_escrita') then\n    create role atom_rec_escrita nologin;\n  end if;\nend\n$$;\ncomment on role atom_rec_escrita is 'ATOM · Leitura e gravação, sem exclusão, do esquema atom_rec.';\n\n-- Configuração de operação, lida a cada mensagem.\ncreate table if not exists atom_rec.config (\n  chave text primary key,\n  valor jsonb not null,\n  descricao text not null,\n  atualizado_em timestamptz not null default now()\n);\ncomment on table atom_rec.config is 'ATOM · Parâmetros de operação do canal WhatsApp. Mudança vale na próxima mensagem.';\n\ninsert into atom_rec.config (chave, valor, descricao) values\n  ('agente_ligado', 'true', 'Interruptor geral: falso faz o agente não responder ninguém.'),\n  ('somente_liberados', 'true', 'Verdadeiro: só responde aos números de atom_rec.numero_liberado.'),\n  ('teto_mensal_brl', '50', 'Teto próprio de gasto do mês com o modelo, em reais.'),\n  ('alerta_teto_brl', '40', 'Gasto do mês que dispara o alerta de teto próximo.'),\n  ('janela_segundos', '10', 'Silêncio esperado depois da última mensagem antes de responder.'),\n  ('espera_maxima_segundos', '45', 'Espera total máxima enquanto o cliente está digitando.'),\n  ('limite_mensagens_hora', '20', 'Mensagens recebidas de um contato por hora antes de o agente parar e alertar.'),\n  ('tamanho_maximo_mb', '16', 'Tamanho máximo de arquivo aceito.'),\n  ('tipos_aceitos', '[\"application/pdf\", \"image/\", \"application/msword\", \"application/vnd.openxmlformats-officedocument\", \"application/vnd.ms-excel\", \"audio/\"]', 'Prefixos de tipo de arquivo aceitos.'),\n  ('partes_maximas', '3', 'Número máximo de mensagens em que uma resposta é quebrada.'),\n  ('retomada_ligada', 'false', 'Lembrete único quando o cliente some no meio da triagem. Depende do aval do Dr. Fábio.'),\n  ('lembrete_ligado', 'false', 'Lembrete na véspera do atendimento confirmado. Depende do aval do Dr. Fábio.'),\n  ('numero_alertas', 'null', 'Número interno que recebe os alertas: só dígitos, com 55 e DDD.'),\n  ('instancia_evolution', '\"Hostins Schramm\"', 'Nome da instância na Evolution API.')\non conflict (chave) do nothing;\n\n-- Lista de números atendidos enquanto somente_liberados for verdadeiro.\ncreate table if not exists atom_rec.numero_liberado (\n  telefone text primary key check (telefone ~ '^[0-9]{12,13}$'),\n  rotulo text not null,\n  ativo boolean not null default true,\n  criado_em timestamptz not null default now()\n);\ncomment on table atom_rec.numero_liberado is 'ATOM · Números que o agente atende durante os testes e a abertura gradual. Só dígitos, com 55 e DDD.';\n\n-- Único lugar com o telefone do contato. A sessão do agente recebe só o identificador wa-...\ncreate table if not exists atom_rec.contato (\n  contato_externo text primary key,\n  telefone text not null unique check (telefone ~ '^[0-9]{10,15}$'),\n  jid text,\n  lid text,\n  nome_perfil text,\n  criado_em timestamptz not null default now(),\n  atualizado_em timestamptz not null default now()\n);\ncomment on table atom_rec.contato is 'ATOM · Liga o identificador do contato (wa- + 16 caracteres do SHA-256 do número) ao telefone e aos identificadores do WhatsApp.';\ncreate index if not exists contato_lid on atom_rec.contato (lid) where lid is not null;\n\ncreate or replace function atom_rec.contato_id(p_telefone text, p_jid text default null, p_lid text default null, p_nome text default null)\nreturns text language plpgsql volatile security definer set search_path = atom_rec, extensions, pg_temp as $f$\ndeclare\n  v_tel text := regexp_replace(coalesce(p_telefone, ''), '\\D', '', 'g');\n  v_id text;\nbegin\n  if v_tel !~ '^[0-9]{10,15}$' then\n    return null;\n  end if;\n  v_id := 'wa-' || left(encode(digest(v_tel, 'sha256'), 'hex'), 16);\n  insert into atom_rec.contato (contato_externo, telefone, jid, lid, nome_perfil)\n  values (v_id, v_tel, p_jid, p_lid, left(p_nome, 80))\n  on conflict (contato_externo) do update\n    set jid = coalesce(excluded.jid, contato.jid),\n        lid = coalesce(excluded.lid, contato.lid),\n        nome_perfil = coalesce(excluded.nome_perfil, contato.nome_perfil),\n        atualizado_em = now();\n  return v_id;\nend\n$f$;\ncomment on function atom_rec.contato_id(text, text, text, text) is 'ATOM · Identificador wa- do contato a partir do telefone; grava o vínculo em atom_rec.contato.';\n\n-- Cada mensagem que a ATOM enviou. fromMe que não está aqui saiu do celular do escritório.\ncreate table if not exists atom_rec.envio (\n  id bigint generated always as identity primary key,\n  mensagem_evolution text unique,\n  sessao_id bigint,\n  turno_id bigint,\n  contato_externo text not null,\n  tipo text not null check (tipo in ('resposta', 'padrao', 'alerta', 'confirmacao', 'retomada', 'lembrete')),\n  parte smallint not null default 1,\n  conteudo text,\n  situacao text not null check (situacao in ('enviado', 'falha', 'ensaio')),\n  tentativas smallint not null default 1,\n  erro text,\n  criado_em timestamptz not null default now()\n);\ncomment on table atom_rec.envio is 'ATOM · Mensagens enviadas pela ATOM pela Evolution. sessao_id e turno_id apontam para recepcao.sessao e recepcao.turno, sem chave estrangeira.';\ncreate index if not exists envio_sessao on atom_rec.envio (sessao_id, criado_em);\ncreate index if not exists envio_contato on atom_rec.envio (contato_externo, criado_em);\n\n-- Descartes, bloqueios, teto, limite, quedas de conexão: só marcas e números.\ncreate table if not exists atom_rec.evento (\n  id bigint generated always as identity primary key,\n  tipo text not null check (tipo in ('descartada', 'fora_da_lista', 'desligado', 'duplicada', 'humano_assumiu', 'comando',\n                                      'limite_hora', 'teto_alerta', 'teto_atingido', 'arquivo_recusado', 'audio',\n                                      'conexao', 'erro', 'ensaio')),\n  contato_externo text,\n  sessao_id bigint,\n  detalhe jsonb not null default '{}'::jsonb,\n  criado_em timestamptz not null default now()\n);\ncomment on table atom_rec.evento is 'ATOM · Eventos do canal WhatsApp, só com marcas e números.';\ncreate index if not exists evento_tipo on atom_rec.evento (tipo, criado_em);\ncreate index if not exists evento_contato on atom_rec.evento (contato_externo, criado_em);\n\n-- Estado do canal por sessão do agente (recepcao.sessao), sem alterar a tabela dele.\ncreate table if not exists atom_rec.sessao_canal (\n  sessao_id bigint primary key,\n  contato_externo text not null,\n  digitando_ate timestamptz,\n  atualizado_em timestamptz not null default now()\n);\ncomment on table atom_rec.sessao_canal is 'ATOM · Estado do canal por sessão do agente (cliente digitando). sessao_id aponta para recepcao.sessao, sem chave estrangeira.';\n\n-- Privilégios: só atom_rec_escrita, sem exclusão; nada para public nem para a API do Supabase.\nrevoke all on schema atom_rec from public;\nrevoke all on all tables in schema atom_rec from public;\nrevoke all on all functions in schema atom_rec from public;\ngrant usage on schema atom_rec to atom_rec_escrita;\ngrant select, insert, update on atom_rec.config, atom_rec.numero_liberado, atom_rec.contato,\n                                atom_rec.envio, atom_rec.evento, atom_rec.sessao_canal to atom_rec_escrita;\ngrant select on atom_rec.migracao to atom_rec_escrita;\ngrant execute on function atom_rec.contato_id(text, text, text, text) to atom_rec_escrita;\ndo $$\ndeclare papel text;\nbegin\n  foreach papel in array array['anon', 'authenticated', 'service_role'] loop\n    if exists (select 1 from pg_roles where rolname = papel) then\n      execute format('revoke all on schema atom_rec from %I', papel);\n      execute format('revoke all on all tables in schema atom_rec from %I', papel);\n      execute format('revoke all on all sequences in schema atom_rec from %I', papel);\n      execute format('revoke all on all functions in schema atom_rec from %I', papel);\n    end if;\n  end loop;\n  if exists (select 1 from pg_roles where rolname = 'recepcao_agente') then\n    grant atom_rec_escrita to recepcao_agente;\n  end if;\nend\n$$;\n\ninsert into atom_rec.migracao (versao, descricao)\nvalues ('0001', 'Base do canal WhatsApp: esquema, papel, configuração, números liberados, contato, envios, eventos e estado do canal')\non conflict (versao) do nothing;\n",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "lbookMl7yMAJEkpW",
+          "name": "Postgres - Espelho AutoJur"
+        }
+      }
+    },
+    {
+      "id": "37762379-fc13-43f4-bf4d-7bd823c3a85d",
+      "name": "Conferir 0001",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "executeOnce": true,
+      "position": [
+        820,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Conferência da atom_rec 0001. Somente nomes, contagens e privilégios.\nselect jsonb_build_object(\n  'migracao', exists (select 1 from atom_rec.migracao where versao = '0001'),\n  'tabelas', (select jsonb_agg(c.relname order by c.relname) from pg_class c\n               where c.relnamespace = 'atom_rec'::regnamespace and c.relkind = 'r'),\n  'config', (select count(*) from atom_rec.config),\n  'teto', (select valor from atom_rec.config where chave = 'teto_mensal_brl'),\n  'agente_e_atom', pg_has_role('recepcao_agente', 'atom_rec_escrita', 'member'),\n  'agente_grava_envio', has_table_privilege('recepcao_agente', 'atom_rec.envio', 'insert'),\n  'agente_apaga_envio', has_table_privilege('recepcao_agente', 'atom_rec.envio', 'delete'),\n  'agente_executa_contato_id', has_function_privilege('recepcao_agente', 'atom_rec.contato_id(text, text, text, text)', 'execute'),\n  'service_role_usa_esquema', case when exists (select 1 from pg_roles where rolname = 'service_role')\n                                   then has_schema_privilege('service_role', 'atom_rec', 'usage') end,\n  'chaves_estrangeiras_para_fora', (select count(*) from pg_constraint k\n                                     where k.contype = 'f' and k.connamespace = 'atom_rec'::regnamespace\n                                       and k.confrelid::regclass::text not like 'atom_rec.%')\n) as conferencia_0001;\n",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "lbookMl7yMAJEkpW",
+          "name": "Postgres - Espelho AutoJur"
+        }
+      }
+    },
+    {
+      "id": "a78543c3-22db-44fd-9ec6-a74b595a9994",
+      "name": "Aplicar 0002",
+      "disabled": true,
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "executeOnce": true,
+      "position": [
+        560,
+        450
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- ATOM · atom_rec 0002 · Memória do contato\n-- Versão 0.1, de 11/12/2026. Plano 08, etapas E1 e E4 (itens 23, 24 e 26).\n--\n-- a) atom_rec.memoria_sessao guarda um resumo de 2 a 4 linhas de cada sessão encerrada, escrito\n--    pelo workflow ATOM · REC · Memória · Resumo, com a instrução de não incluir CPF, datas,\n--    valores nem dados de saúde.\n-- b) atom_rec.ficha_contato(contato) devolve a ficha do contato: o que já está protocolado nas\n--    tabelas do agente (triagem, pedidos, pré-agendamentos, documentos, transferência) e os\n--    últimos resumos. Sem telefone, CPF, data de nascimento ou texto livre de pedido.\n-- c) A ficha é função, e não visão, de propósito: função não cria dependência de catálogo, então\n--    uma mudança de coluna nas tabelas de recepcao nunca é bloqueada por causa da ATOM.\n-- d) Idempotente; roda numa única transação, pelo workflow ATOM · Banco · Scripts.\n\nselect set_config('lock_timeout', '5s', true), set_config('statement_timeout', '60s', true);\n\ncreate table if not exists atom_rec.memoria_sessao (\n  sessao_id bigint primary key,\n  contato_externo text not null,\n  resumo text,\n  situacao text not null default 'gerado' check (situacao in ('gerado', 'sem_conteudo', 'falha')),\n  modelo text,\n  custo_estimado_brl numeric(10, 4),\n  gerado_em timestamptz not null default now()\n);\ncomment on table atom_rec.memoria_sessao is 'ATOM · Resumo curto de cada sessão encerrada, para a memória entre conversas. sessao_id aponta para recepcao.sessao, sem chave estrangeira.';\ncreate index if not exists memoria_sessao_contato on atom_rec.memoria_sessao (contato_externo, gerado_em desc);\n\ncreate or replace function atom_rec.ficha_contato(p_contato text)\nreturns jsonb language sql stable security definer set search_path = atom_rec, recepcao, pg_temp as $f$\n  select jsonb_build_object(\n    'contato', p_contato,\n    'primeiro_nome', (select s.primeiro_nome from recepcao.sessao s\n                       where s.contato_externo = p_contato and s.primeiro_nome is not null order by s.id desc limit 1),\n    'perfil', (select s.perfil from recepcao.sessao s where s.contato_externo = p_contato order by s.id desc limit 1),\n    'conversas', (select count(*) from recepcao.sessao s where s.contato_externo = p_contato),\n    'ultima_conversa_em', (select max(s.criada_em) from recepcao.sessao s where s.contato_externo = p_contato),\n    'ultima_triagem', (select jsonb_build_object('protocolo', t.protocolo, 'area', t.area_provavel, 'advogado_pedido', t.advogado_pedido, 'em', t.criada_em)\n                         from recepcao.triagem t join recepcao.sessao s on s.id = t.sessao_id\n                        where s.contato_externo = p_contato order by t.id desc limit 1),\n    'pedidos', (select coalesce(jsonb_agg(jsonb_build_object('protocolo', x.protocolo, 'tipo', x.tipo, 'situacao', x.situacao, 'em', x.criada_em) order by x.id desc), '[]'::jsonb)\n                  from (select so.id, so.protocolo, so.tipo, so.situacao, so.criada_em\n                          from recepcao.solicitacao so join recepcao.sessao s on s.id = so.sessao_id\n                         where s.contato_externo = p_contato order by so.id desc limit 5) x),\n    'agendamentos', (select coalesce(jsonb_agg(jsonb_build_object('responsavel', x.responsavel, 'inicio', x.inicio, 'modalidade', x.modalidade, 'situacao', x.situacao) order by x.inicio), '[]'::jsonb)\n                       from (select p.responsavel, p.inicio, p.modalidade, p.situacao\n                               from recepcao.pre_agendamento p join recepcao.sessao s on s.id = p.sessao_id\n                              where s.contato_externo = p_contato\n                                and p.situacao in ('pendente_confirmacao', 'confirmado') and p.fim > now()) x),\n    'documentos_recebidos', (select count(*) from recepcao.documento d join recepcao.sessao s on s.id = d.sessao_id\n                              where s.contato_externo = p_contato),\n    'ultima_transferencia', (select jsonb_build_object('em', t.iniciado_em, 'motivo', fc.entrada ->> 'motivo')\n                               from recepcao.turno t join recepcao.sessao s on s.id = t.sessao_id\n                               left join recepcao.ferramenta_chamada fc on fc.turno_id = t.id and fc.nome = 'transferir_para_humano'\n                              where s.contato_externo = p_contato and t.resultado = 'transferido'\n                              order by t.id desc limit 1),\n    'resumos', (select coalesce(jsonb_agg(jsonb_build_object('em', x.gerado_em, 'resumo', x.resumo) order by x.gerado_em desc), '[]'::jsonb)\n                  from (select m.gerado_em, m.resumo from atom_rec.memoria_sessao m\n                         where m.contato_externo = p_contato and m.situacao = 'gerado'\n                         order by m.gerado_em desc limit 3) x)\n  );\n$f$;\ncomment on function atom_rec.ficha_contato(text) is 'ATOM · Ficha do contato para a memória entre conversas: só registros protocolados e resumos curtos.';\n\nrevoke all on atom_rec.memoria_sessao from public;\nrevoke all on function atom_rec.ficha_contato(text) from public;\ngrant select, insert, update on atom_rec.memoria_sessao to atom_rec_escrita;\ngrant execute on function atom_rec.ficha_contato(text) to atom_rec_escrita;\ndo $$\ndeclare papel text;\nbegin\n  foreach papel in array array['anon', 'authenticated', 'service_role'] loop\n    if exists (select 1 from pg_roles where rolname = papel) then\n      execute format('revoke all on atom_rec.memoria_sessao from %I', papel);\n      execute format('revoke all on function atom_rec.ficha_contato(text) from %I', papel);\n    end if;\n  end loop;\nend\n$$;\n\ninsert into atom_rec.migracao (versao, descricao)\nvalues ('0002', 'Memória: resumo por sessão e ficha do contato')\non conflict (versao) do nothing;\n",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "lbookMl7yMAJEkpW",
+          "name": "Postgres - Espelho AutoJur"
+        }
+      }
+    },
+    {
+      "id": "3c3aace9-eeef-43a8-9d42-952b8e1c1ddd",
+      "name": "Conferir 0002",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "executeOnce": true,
+      "position": [
+        820,
+        450
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Conferência da atom_rec 0002. Somente nomes, contagens e privilégios.\nselect jsonb_build_object(\n  'migracao', exists (select 1 from atom_rec.migracao where versao = '0002'),\n  'memoria_sessao', to_regclass('atom_rec.memoria_sessao') is not null,\n  'ficha_chaves', (select jsonb_agg(k order by k) from jsonb_object_keys(atom_rec.ficha_contato('wa-inexistente')) k),\n  'agente_executa_ficha', has_function_privilege('recepcao_agente', 'atom_rec.ficha_contato(text)', 'execute'),\n  'agente_apaga_memoria', has_table_privilege('recepcao_agente', 'atom_rec.memoria_sessao', 'delete'),\n  'visoes_fora_dependentes', (select count(*) from pg_depend d join pg_rewrite rw on rw.oid = d.objid join pg_class v on v.oid = rw.ev_class\n                               where d.classid = 'pg_rewrite'::regclass and v.relnamespace = 'atom_rec'::regnamespace\n                                 and d.refobjid in (select oid from pg_class where relnamespace <> 'atom_rec'::regnamespace))\n) as conferencia_0002;\n",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "lbookMl7yMAJEkpW",
+          "name": "Postgres - Espelho AutoJur"
+        }
+      }
+    },
+    {
+      "id": "85c13cf6-3e08-4d5c-a753-4e215098e1be",
+      "name": "Aplicar 0003",
+      "disabled": true,
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "executeOnce": true,
+      "position": [
+        560,
+        600
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- ATOM · atom_rec 0003 · Controle do despacho para o AutoJur\n-- Versão 0.1, de 11/12/2026. Plano 08, etapas E1 e E6 (itens 32 a 38).\n--\n-- a) Uma linha por registro do agente que vira algo no AutoJur: solicitação (tarefa), documento\n--    (tarefa e GED), triagem (pessoa, pasta e tarefa de prospecção), pré-agendamento (tarefa,\n--    links e compromisso) e transferência (tarefa com a ficha).\n-- b) Fica ao lado das tabelas de recepcao, ligada pelo id, sem alterar nenhuma delas. Nas tabelas\n--    de recepcao a ATOM só grava as colunas que o desenho delas já prevê para isso (situacao,\n--    tarefa_autojur, ged_externo), com os valores que elas já aceitam.\n-- c) A trava (trava_ate) impede que duas execuções peguem o mesmo registro; a unicidade por origem\n--    e registro impede despacho duplo.\n-- d) Idempotente; roda numa única transação, pelo workflow ATOM · Banco · Scripts.\n\nselect set_config('lock_timeout', '5s', true), set_config('statement_timeout', '60s', true);\n\ncreate table if not exists atom_rec.despacho (\n  id bigint generated always as identity primary key,\n  origem text not null check (origem in ('solicitacao', 'documento', 'triagem', 'pre_agendamento', 'transferencia')),\n  registro_id bigint not null,\n  sessao_id bigint not null,\n  protocolo text,\n  situacao text not null default 'pendente'\n    check (situacao in ('pendente', 'pessoa_criada', 'pasta_criada', 'tarefa_criada', 'ged_enviado',\n                        'aguardando_confirmacao', 'confirmado', 'recusado', 'concluido', 'dispensado', 'falha')),\n  responsavel text,\n  pessoa_autojur text,\n  pasta_autojur text,\n  tarefa_autojur text,\n  ged_autojur text,\n  compromisso_autojur text,\n  link_token text unique default replace(gen_random_uuid()::text, '-', ''),\n  cliente_avisado_em timestamptz,\n  tentativas smallint not null default 0,\n  erro text,\n  trava_ate timestamptz,\n  criado_em timestamptz not null default now(),\n  atualizado_em timestamptz not null default now(),\n  unique (origem, registro_id)\n);\ncomment on table atom_rec.despacho is 'ATOM · Controle do envio de cada registro do agente ao AutoJur. registro_id e sessao_id apontam para tabelas de recepcao, sem chave estrangeira.';\ncreate index if not exists despacho_fila on atom_rec.despacho (situacao, origem) where situacao in ('pendente', 'falha', 'pessoa_criada', 'pasta_criada');\n\n-- Pega até p_limite registros de uma origem para despachar, com trava de 5 minutos.\ncreate or replace function atom_rec.despacho_pegar(p_origem text, p_execucao text, p_limite integer default 5)\nreturns setof atom_rec.despacho language sql volatile security definer set search_path = atom_rec, pg_temp as $f$\n  update atom_rec.despacho d\n     set trava_ate = now() + interval '5 minutes', atualizado_em = now(),\n         erro = case when d.situacao = 'falha' then d.erro else null end\n   where d.id in (select x.id from atom_rec.despacho x\n                   where x.origem = p_origem\n                     and x.situacao in ('pendente', 'falha', 'pessoa_criada', 'pasta_criada')\n                     and x.tentativas < 5\n                     and (x.trava_ate is null or x.trava_ate < now())\n                   order by x.id\n                   limit p_limite\n                   for update skip locked)\n  returning d.*;\n$f$;\ncomment on function atom_rec.despacho_pegar(text, text, integer) is 'ATOM · Separa registros para o despacho, com trava curta, sem que duas execuções peguem o mesmo.';\n\nrevoke all on atom_rec.despacho from public;\nrevoke all on function atom_rec.despacho_pegar(text, text, integer) from public;\ngrant select, insert, update on atom_rec.despacho to atom_rec_escrita;\ngrant execute on function atom_rec.despacho_pegar(text, text, integer) to atom_rec_escrita;\ndo $$\ndeclare papel text;\nbegin\n  foreach papel in array array['anon', 'authenticated', 'service_role'] loop\n    if exists (select 1 from pg_roles where rolname = papel) then\n      execute format('revoke all on atom_rec.despacho from %I', papel);\n      execute format('revoke all on function atom_rec.despacho_pegar(text, text, integer) from %I', papel);\n    end if;\n  end loop;\nend\n$$;\n\ninsert into atom_rec.migracao (versao, descricao)\nvalues ('0003', 'Despacho: controle do envio de tarefas, documentos, prospecção, agendamento e transferência ao AutoJur')\non conflict (versao) do nothing;\n",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "lbookMl7yMAJEkpW",
+          "name": "Postgres - Espelho AutoJur"
+        }
+      }
+    },
+    {
+      "id": "349b01d5-f179-44d2-8b3d-17e577aadb0a",
+      "name": "Conferir 0003",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "executeOnce": true,
+      "position": [
+        820,
+        600
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Conferência da atom_rec 0003. Somente nomes, contagens e privilégios.\nselect jsonb_build_object(\n  'migracao', exists (select 1 from atom_rec.migracao where versao = '0003'),\n  'despacho', to_regclass('atom_rec.despacho') is not null,\n  'linhas', (select count(*) from atom_rec.despacho),\n  'agente_grava_despacho', has_table_privilege('recepcao_agente', 'atom_rec.despacho', 'update'),\n  'agente_apaga_despacho', has_table_privilege('recepcao_agente', 'atom_rec.despacho', 'delete'),\n  'agente_executa_pegar', has_function_privilege('recepcao_agente', 'atom_rec.despacho_pegar(text, text, integer)', 'execute')\n) as conferencia_0003;\n",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "lbookMl7yMAJEkpW",
+          "name": "Postgres - Espelho AutoJur"
+        }
+      }
+    },
+    {
+      "id": "26ef0ea9-cdf2-4538-bdc6-51f1047229b4",
+      "name": "Aplicar 0004",
+      "disabled": true,
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "executeOnce": true,
+      "position": [
+        560,
+        750
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- ATOM · atom_rec 0004 · Data de nascimento complementar\n-- Versão 0.1, de 11/12/2026. Plano 08, etapa E1 (itens 39 e 40). Única exceção à regra de não\n-- mexer em objeto de outro esquema; o Dr. Fábio é avisado antes de aplicar.\n--\n-- a) O AutoJur ainda não envia a data de nascimento ao espelho (Q-36). Até enviar, a data vem de\n--    uma tabela fornecida pelo escritório, carregada em atom_rec.nascimento_complementar.\n-- b) A tabela só o dono do banco lê, como a própria recepcao.v_pessoa_interna: nenhum papel do agente\n--    a alcança. A conferência continua só pela função recepcao.conferir_identidade, que devolve\n--    confere ou nao_confere e nunca o valor.\n-- c) A visão recepcao.v_pessoa_interna é recriada igual à da migração 0006, com duas linhas de\n--    diferença: a data de nascimento passa a ser a do espelho e, na falta dela, a complementar, por um\n--    left join. Quando o AutoJur enviar, a do espelho prevalece sozinha. Se a migração 0006 for\n--    rodada de novo, a visão volta ao original sem erro. 0004_desfazer.sql faz o mesmo.\n-- d) Idempotente; roda numa única transação, pelo workflow ATOM · Banco · Scripts.\n\nselect set_config('lock_timeout', '5s', true), set_config('statement_timeout', '60s', true);\n\ncreate table if not exists atom_rec.nascimento_complementar (\n  pessoa_id bigint primary key,\n  data_nascimento date not null check (data_nascimento > date '1900-01-01'),\n  origem text not null,\n  carregado_em timestamptz not null default now()\n);\ncomment on table atom_rec.nascimento_complementar is 'ATOM · Data de nascimento fornecida pelo escritório enquanto o espelho do AutoJur não a traz. Só o dono do banco lê.';\nrevoke all on atom_rec.nascimento_complementar from public;\ndo $$\ndeclare papel text;\nbegin\n  foreach papel in array array['atom_rec_escrita', 'recepcao_leitura', 'recepcao_escrita', 'recepcao_agente', 'anon', 'authenticated', 'service_role'] loop\n    if exists (select 1 from pg_roles where rolname = papel) then\n      execute format('revoke all on atom_rec.nascimento_complementar from %I', papel);\n    end if;\n  end loop;\nend\n$$;\n\ncreate or replace view recepcao.v_pessoa_interna as\nselect\n  recepcao.num_seguro(r.payload ->> 'id') as pessoa_id,\n  r.payload ->> 'tipo' as tipo,\n  initcap(split_part(btrim(coalesce(r.payload ->> 'nome', '')), ' ', 1)) as primeiro_nome,\n  (r.payload ->> 'situacao') = 'true' as ativo,\n  coalesce(r.payload ->> 'categoria_nome', '') ilike '%cliente%' as categoria_cliente,\n  coalesce(r.payload ->> 'categoria_nome', '') ilike '%parte contr%' as categoria_parte_contraria,\n  case\n    when r.payload ->> 'tipo' = 'FISICA'\n     and length(regexp_replace(coalesce(r.payload ->> 'cpf_cnpj', ''), '\\D', '', 'g')) = 11\n    then left(regexp_replace(r.payload ->> 'cpf_cnpj', '\\D', '', 'g'), 3)\n  end as cpf_prefixo3,\n  coalesce(recepcao.data_segura(r.payload ->> 'data_nascimento'), nc.data_nascimento) as data_nascimento,\n  case\n    when coalesce(r.payload ->> 'tags_controle', '') ilike '%Agente IA Recusado%' then 'recusado'\n    when coalesce(r.payload ->> 'tags_controle', '') ilike '%Agente IA Autorizado%' then 'autorizado'\n    else 'sem_termo'\n  end as consentimento_ia,\n  (select array_agg(btrim(m[1]))\n     from regexp_matches(coalesce(r.payload ->> 'tags_controle', ''), '([^()]+)\\(Responsável cliente\\)', 'g') as m\n  ) as responsavel_cliente,\n  r.atualizado_em as espelho_atualizado_em,\n  nullif(r.payload ->> 'uuid', '') as uuid\nfrom raw.registro r\njoin sync.consulta c on c.id = r.consulta_id\nleft join atom_rec.nascimento_complementar nc on nc.pessoa_id = recepcao.num_seguro(r.payload ->> 'id')\nwhere c.nome = 'pessoas_integracao_padrao'\n  and not exists (\n    select 1 from raw.registro x join sync.consulta cx on cx.id = x.consulta_id\n    where cx.nome = 'pessoas_excluidas_integracao_padrao' and x.payload ->> 'id' = r.payload ->> 'id');\ncomment on view recepcao.v_pessoa_interna is 'Definição completa da pessoa, com os dados de verificação. Não é concedida a nenhum papel; só as funções de identificação e de verificação a leem. ATOM · data de nascimento do espelho do AutoJur e, na falta, de atom_rec.nascimento_complementar (atom_rec 0004).';\n\ninsert into atom_rec.migracao (versao, descricao)\nvalues ('0004', 'Data de nascimento complementar na verificação de identidade; recria recepcao.v_pessoa_interna com fallback')\non conflict (versao) do nothing;\n",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "lbookMl7yMAJEkpW",
+          "name": "Postgres - Espelho AutoJur"
+        }
+      }
+    },
+    {
+      "id": "e19abba8-8c21-4ebe-afae-d96a7ccf83d3",
+      "name": "Conferir 0004",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "executeOnce": true,
+      "position": [
+        820,
+        750
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Conferência da atom_rec 0004. Somente contagens e privilégios; nunca datas.\nselect jsonb_build_object(\n  'migracao', exists (select 1 from atom_rec.migracao where versao = '0004'),\n  'tabela', to_regclass('atom_rec.nascimento_complementar') is not null,\n  'linhas_complementares', (select count(*) from atom_rec.nascimento_complementar),\n  'pessoas', (select count(*) from recepcao.v_pessoa_interna),\n  'pessoas_com_nascimento', (select count(*) from recepcao.v_pessoa_interna where data_nascimento is not null),\n  'visao_usa_complementar', pg_get_viewdef('recepcao.v_pessoa_interna'::regclass) like '%nascimento_complementar%',\n  'agente_le_complementar', has_table_privilege('recepcao_agente', 'atom_rec.nascimento_complementar', 'select'),\n  'agente_le_pessoa_interna', has_table_privilege('recepcao_agente', 'recepcao.v_pessoa_interna', 'select'),\n  'agente_le_pessoa', has_table_privilege('recepcao_agente', 'recepcao.v_pessoa', 'select'),\n  'colunas_v_pessoa_interna', (select jsonb_agg(column_name order by ordinal_position) from information_schema.columns\n                               where table_schema = 'recepcao' and table_name = 'v_pessoa_interna')\n) as conferencia_0004;\n",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "lbookMl7yMAJEkpW",
+          "name": "Postgres - Espelho AutoJur"
+        }
+      }
+    },
+    {
+      "id": "7d9b5c42-2808-45a8-934c-7be7644b23fd",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -200
+      ],
+      "parameters": {
+        "width": 520,
+        "height": 440,
+        "content": "## ATOM · Banco · Scripts\nAplica as migrações da ATOM no esquema **atom_rec** (plano 08, E1), no molde do REC · Banco · Scripts.\n\n- SQL fixo, copiado de `hsadv/db/atom_rec/` no repositório da ATOM. Não editar aqui.\n- Fica **desligado**. É ligado só para rodar um passo e desligado logo depois.\n- Chamada: POST com cabeçalho x-atom-token e `?passo=inventario|impressao|0001|0002|0003|0004`.\n- Depois de aplicado, o nó Aplicar é desativado.\n- Aplicar 0004 mexe na visão recepcao.v_pessoa_interna: só depois de avisar o Dr. Fábio.\n- Nada aqui cria, altera ou apaga objeto de raw, sync, esp ou briefing."
+      }
+    }
+  ],
+  "connections": {
+    "Pedido": {
+      "main": [
+        [
+          {
+            "node": "Qual passo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qual passo?": {
+      "main": [
+        [
+          {
+            "node": "Inventário",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Impressão digital",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aplicar 0001",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aplicar 0002",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aplicar 0003",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aplicar 0004",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aplicar 0001": {
+      "main": [
+        [
+          {
+            "node": "Conferir 0001",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aplicar 0002": {
+      "main": [
+        [
+          {
+            "node": "Conferir 0002",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aplicar 0003": {
+      "main": [
+        [
+          {
+            "node": "Conferir 0003",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aplicar 0004": {
+      "main": [
+        [
+          {
+            "node": "Conferir 0004",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "timezone": "America/Sao_Paulo",
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": null,
+  "meta": null,
+  "tags": [],
+  "parentFolder": null
+}
