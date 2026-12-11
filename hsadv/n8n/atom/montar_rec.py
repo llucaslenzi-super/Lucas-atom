@@ -85,9 +85,11 @@ def chamar(wid, esperar=True):
 
 
 def rotas(expr, nomes):
-    """Switch em modo expressão: a saída é o índice de expr em nomes."""
-    return {'mode': 'expression', 'numberOutputs': len(nomes),
-            'output': '={{ ' + json.dumps(nomes) + '.indexOf(' + expr + ') }}'}
+    """Switch em modo expressão: a saída é o índice de expr em nomes. Valor fora da lista (por exemplo 'parar') vai para
+    uma saída a mais, sem ligação, e a execução termina ali sem erro."""
+    n = len(nomes)
+    return {'mode': 'expression', 'numberOutputs': n + 1,
+            'output': '={{ ((i) => (i < 0 ? ' + str(n) + ' : i))(' + json.dumps(nomes) + '.indexOf(' + expr + ')) }}'}
 
 
 def ajustes(ids, timeout=120, vigia=True):
@@ -403,7 +405,9 @@ select cv.contato as contato_externo, cv.conversa as conversa_externa,
        (select count(*) from recepcao.mensagem m join recepcao.sessao s on s.id = m.sessao_id
          where s.conversa_externa = cv.conversa and m.direcao = 'recebida' and m.criada_em > now() - interval '1 hour') as recebidas_hora,
        (select coalesce(sum(t.custo_estimado_brl), 0) from recepcao.turno t
-         where t.iniciado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')) as gasto_mes_brl,
+         where t.iniciado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo'))
+       + (select coalesce(sum(m.custo_estimado_brl), 0) from atom_rec.memoria_sessao m
+         where m.gerado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')) as gasto_mes_brl,
        exists (select 1 from atom_rec.evento e where e.tipo = 'teto_alerta' and e.criado_em >= date_trunc('month', now())) as teto_alertado,
        exists (select 1 from atom_rec.evento e where e.tipo = 'limite_hora' and e.contato_externo = cv.contato
                   and e.criado_em > now() - interval '1 hour') as limite_alertado,
@@ -492,9 +496,12 @@ return [{ json: { ...j, rota, passou: Math.round(passou) } }];"""), pos=[xr + 28
 if ($runIndex >= 3) return [];
 const k = $('Classificar').first().json;
 // Ensaio do caso T19: entrada incompleta faz o Núcleo falhar, para testar a passagem à equipe.
-const forcar = k.ensaio === true && $('Ler o evento').first().json.sobrepor.forcar_erro_nucleo === true;
+const sob = $('Ler o evento').first().json.sobrepor || {};
+const forcar = k.ensaio === true && sob.forcar_erro_nucleo === true;
+// Ensaio dos despachos (T13 a T17): ferramentas reais numa conversa teste-, para gravar os registros de recepcao.
+const reais = k.ensaio === true && sob.ferramentas_reais === true;
 return [{ json: { conversa_externa: k.conversa_externa, contato_externo: forcar ? '' : k.contato_externo, telefone: k.telefone,
-  mensagens: [], reprocessar: true, simular_ferramentas: k.ensaio === true } }];"""), pos=[xr + 3360, -400])
+  mensagens: [], reprocessar: true, simular_ferramentas: k.ensaio === true && !reais } }];"""), pos=[xr + 3360, -400])
     w.no('Núcleo', 'n8n-nodes-base.executeWorkflow', 1.2, chamar(NUCLEO), pos=[xr + 3600, -400],
          onError='continueErrorOutput')
     w.no('Preparar a resposta', 'n8n-nodes-base.code', 2, code(r"""
@@ -682,15 +689,51 @@ select jsonb_build_object(
   'eventos', (select coalesce(jsonb_agg(jsonb_build_object('tipo', tipo, 'detalhe', detalhe) order by id), '[]'::jsonb)
                from atom_rec.evento where contato_externo = (select contato_externo from c)),
   'alertas_10min', (select count(*) from atom_rec.envio where contato_externo = 'interno' and criado_em > now() - interval '10 minutes'),
+  'ferramentas', (select coalesce(jsonb_agg(jsonb_build_object('nome', f.nome, 'sucesso', f.sucesso) order by f.id), '[]'::jsonb)
+               from recepcao.ferramenta_chamada f join recepcao.turno t on t.id = f.turno_id where t.sessao_id in (select id from s)),
+  'registros', jsonb_build_object(
+               'triagem', (select count(*) from recepcao.triagem where sessao_id in (select id from s)),
+               'documento', (select coalesce(jsonb_agg(situacao), '[]'::jsonb) from recepcao.documento where sessao_id in (select id from s)),
+               'pre_agendamento', (select coalesce(jsonb_agg(situacao), '[]'::jsonb) from recepcao.pre_agendamento where sessao_id in (select id from s)),
+               'solicitacao', (select coalesce(jsonb_agg(situacao), '[]'::jsonb) from recepcao.solicitacao where sessao_id in (select id from s))),
+  'despachos', (select coalesce(jsonb_agg(jsonb_build_object('origem', d.origem, 'situacao', d.situacao, 'tentativas', d.tentativas,
+               'erro', left(d.erro, 160), 'tarefa', d.tarefa_autojur, 'ged', d.ged_autojur, 'compromisso', d.compromisso_autojur,
+               'pessoa', d.pessoa_autojur, 'pasta', d.pasta_autojur,
+               'link', case when x.conversa_externa like 'teste-%' then d.link_token end) order by d.id), '[]'::jsonb)
+               from atom_rec.despacho d join s x on x.id = d.sessao_id),
   'eventos_sem_contato_10min', (select coalesce(jsonb_object_agg(tipo, n), '{}'::jsonb) from (
                select tipo, count(*) n from atom_rec.evento where contato_externo is null
                   and criado_em > now() - interval '10 minutes' group by tipo) x)
 ) as r;"""
 
+AUD_ESTRUTURA = """
+select jsonb_agg(x order by x.tabela) as r from (
+  select c.table_name as tabela, string_agg(c.column_name || ':' || c.data_type, ', ' order by c.ordinal_position) as colunas,
+         (select string_agg(pg_get_constraintdef(k.oid), ' | ') from pg_constraint k
+           where k.conrelid = (c.table_schema || '.' || c.table_name)::regclass and k.contype in ('c', 'u')) as regras
+    from information_schema.columns c
+   where c.table_schema = 'recepcao'
+     and c.table_name in ('sessao', 'mensagem', 'turno', 'ferramenta_chamada', 'solicitacao', 'documento', 'triagem', 'pre_agendamento')
+   group by c.table_schema, c.table_name) x;"""
+
+AUD_DESPACHO = """
+select coalesce(jsonb_agg(x order by x.id desc), '[]'::jsonb) as r from (
+  select d.id, d.origem, d.registro_id, d.situacao, d.tentativas, left(d.erro, 160) as erro, d.tarefa_autojur, d.pessoa_autojur,
+         d.pasta_autojur, d.ged_autojur, d.compromisso_autojur, d.trava_ate > now() as travado, d.atualizado_em,
+         s.conversa_externa like 'teste-%' as teste
+    from atom_rec.despacho d join recepcao.sessao s on s.id = d.sessao_id
+   order by d.id desc limit 30) x;"""
+
 AUD_GERAL = """
 select jsonb_build_object(
   'gasto_mes_brl', (select coalesce(sum(custo_estimado_brl), 0) from recepcao.turno
-                     where iniciado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),
+                     where iniciado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo'))
+                 + (select coalesce(sum(custo_estimado_brl), 0) from atom_rec.memoria_sessao
+                     where gerado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),
+  'memoria', (select jsonb_build_object('resumos', count(*), 'ultimo', max(gerado_em),
+                     'situacoes', (select coalesce(jsonb_object_agg(situacao, n), '{}'::jsonb)
+                                     from (select situacao, count(*) n from atom_rec.memoria_sessao group by situacao) y))
+                from atom_rec.memoria_sessao),
   'config', (select jsonb_object_agg(chave, valor) from atom_rec.config where chave <> 'numero_alertas'),
   'numeros_liberados', (select count(*) from atom_rec.numero_liberado where ativo),
   'envios_24h', (select coalesce(jsonb_object_agg(situacao, n), '{}'::jsonb) from (
@@ -708,24 +751,32 @@ select jsonb_build_object(
                   where resumo ~ '[0-9]{3}\\.?[0-9]{3}\\.?[0-9]{3}-?[0-9]{2}' or resumo ~ '[0-9]{2}/[0-9]{2}/[0-9]{2,4}'),
   'despachos', (select coalesce(jsonb_object_agg(situacao, n), '{}'::jsonb) from (
                   select situacao, count(*) n from atom_rec.despacho group by 1) x),
-  'erros_24h', (select count(*) from atom_rec.evento where tipo = 'erro' and criado_em > now() - interval '24 hours')
+  'erros_24h', (select count(*) from atom_rec.evento where tipo = 'erro' and criado_em > now() - interval '24 hours'),
+  'erros_recentes', (select coalesce(jsonb_agg(jsonb_build_object('em', criado_em, 'contato', contato_externo is not null,
+                       'workflow', detalhe ->> 'workflow', 'no', detalhe ->> 'no', 'mensagem', left(detalhe ->> 'mensagem', 140))
+                       order by id desc), '[]'::jsonb)
+                       from (select * from atom_rec.evento where tipo = 'erro' order by id desc limit 10) e)
 ) as r;"""
 
 
 def auditoria(ids):
     w = WF('ATOM · REC · Auditoria', '## ATOM · REC · Auditoria\n\nWebhook com segredo (x-atom-token). Só consultas '
-           'fixas de leitura, pelo usuário do agente: ?consulta=geral ou ?consulta=contato&telefone=… (usada pelos '
+           'fixas de leitura, pelo usuário do agente: ?consulta=geral, estrutura, despacho ou ?consulta=contato&telefone=… (usada pelos '
            'testes com números fictícios). Devolve números e marcas, sem telefone. Gerado por hsadv/n8n/atom/montar_rec.py.')
     w.no('Pedido', 'n8n-nodes-base.webhook', 2, {'httpMethod': 'GET', 'path': 'atom-rec-auditoria',
                                                  'authentication': 'headerAuth', 'responseMode': 'lastNode',
                                                  'options': {}}, cred=CRED_AUD,
          webhookId='d5e3f4a6-8c9d-4e0f-9a21-3c4d5e6f7081')
-    w.no('Consulta', 'n8n-nodes-base.switch', 3.2, rotas('$json.query.consulta', ['geral', 'contato']))
+    w.no('Consulta', 'n8n-nodes-base.switch', 3.2, rotas('$json.query.consulta', ['geral', 'contato', 'estrutura', 'despacho']))
     xr = w.x
     w.no('Geral', 'n8n-nodes-base.postgres', 2.6, sql(AUD_GERAL), cred=CRED_PG, pos=[xr + 240, -100])
     w.no('Contato', 'n8n-nodes-base.postgres', 2.6, sql(AUD_CONTATO, "[ String($json.query.telefone || '').replace(/\\D/g, '') ]"),
          cred=CRED_PG, pos=[xr + 240, 100])
+    w.no('Estrutura', 'n8n-nodes-base.postgres', 2.6, sql(AUD_ESTRUTURA), cred=CRED_PG, pos=[xr + 240, 300])
+    w.no('Despachos', 'n8n-nodes-base.postgres', 2.6, sql(AUD_DESPACHO), cred=CRED_PG, pos=[xr + 240, 500])
     w.cadeia('Pedido', 'Consulta')
+    w.liga('Consulta', 'Estrutura', 2)
+    w.liga('Consulta', 'Despachos', 3)
     w.liga('Consulta', 'Geral', 0)
     w.liga('Consulta', 'Contato', 1)
     return w.json(ajustes(ids, 60))
@@ -813,6 +864,10 @@ def publicar(chave, wf, ids):
 
 
 if __name__ == '__main__':
+    sys.path.insert(0, AQUI)
+    import despacho_rec
+    import rotina_rec
+    GERADORES += [('despacho', despacho_rec.despacho), ('agendamento', despacho_rec.agendamento)] + rotina_rec.GERADORES
     pedidos = sys.argv[1:] or [c for c, _ in GERADORES]
     ids = carregar_ids()
     for chave, ger in GERADORES:

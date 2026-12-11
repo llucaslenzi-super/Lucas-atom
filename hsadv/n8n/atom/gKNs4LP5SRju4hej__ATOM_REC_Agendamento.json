@@ -1,0 +1,330 @@
+{
+ "id": "gKNs4LP5SRju4hej",
+ "name": "ATOM · REC · Agendamento",
+ "nodes": [
+  {
+   "name": "Nota",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -40,
+    -360
+   ],
+   "parameters": {
+    "content": "## ATOM · REC · Agendamento\n\nLink da tarefa \"Confirmar pré-agendamento\". GET mostra a página; POST (botão) confirma ou recusa, muda recepcao.pre_agendamento, avisa o contato pelo WhatsApp e, na recusa, o número interno. O compromisso na agenda sai no ciclo seguinte do Despacho. Gerado por hsadv/n8n/atom/montar_rec.py.",
+    "height": 260,
+    "width": 520,
+    "color": 5
+   },
+   "id": "e94c8563-7f7f-46b8-b496-b52c43ca20a8"
+  },
+  {
+   "name": "Link",
+   "webhookId": "f7a5b6c8-0e1f-4a2b-9c43-5e6f70819203",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    240,
+    0
+   ],
+   "parameters": {
+    "multipleMethods": true,
+    "httpMethod": [
+     "GET",
+     "POST"
+    ],
+    "path": "rec-agendamento",
+    "responseMode": "responseNode",
+    "options": {}
+   },
+   "id": "db53ee62-466d-4e83-8c02-8a7fdd8d1532"
+  },
+  {
+   "name": "Ler",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    480,
+    -120
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select count(*) > 0 as encontrado, max(p.inicio::text) as inicio, max(p.modalidade) as modalidade, max(p.responsavel) as responsavel,\n       max(t.protocolo) as protocolo, $1 as token\n  from atom_rec.despacho d\n  join recepcao.pre_agendamento p on p.id = d.registro_id\n  join recepcao.triagem t on t.id = p.triagem_id\n where d.link_token = $1 and d.origem = 'pre_agendamento' and d.situacao = 'aguardando_confirmacao'\n   and p.situacao = 'pendente_confirmacao';",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ String($json.query.t || '').replace(/[^0-9a-f]/g, '').slice(0, 64) ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "596030ee-b840-4a0c-8e84-3c8461cb76dc"
+  },
+  {
+   "name": "Página",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    720,
+    -120
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// Página do link: GET mostra os dados e dois botões; só o POST (botão) muda alguma coisa, para que pré-visualização de\n// link em e-mail ou aplicativo não confirme sozinha.\nconst r = $json;\nconst esc = (s) => String(s || '').replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nlet corpo;\nif (!r.encontrado) corpo = '<h1>Link inválido ou já usado</h1><p>Este pré-agendamento não está mais aguardando confirmação.</p>';\nelse {\n  const ini = DateTime.fromISO(String(r.inicio)).setZone('America/Sao_Paulo');\n  corpo = '<h1>Pré-agendamento</h1><p><b>' + esc(ini.toFormat(\"dd/MM/yyyy 'às' HH'h'mm\")) + '</b> · ' + esc(r.modalidade === 'videoconferencia' ? 'videoconferência' : 'presencial') +\n    '<br>Responsável: ' + esc(r.responsavel) + '<br>Protocolo: ' + esc(r.protocolo) + '</p>' +\n    '<form method=\"POST\"><input type=\"hidden\" name=\"t\" value=\"' + esc(r.token) + '\"><button name=\"a\" value=\"confirmar\">Confirmar</button> ' +\n    '<button name=\"a\" value=\"recusar\">Recusar</button></form><p>O contato é avisado pelo WhatsApp na hora.</p>';\n}\nreturn [{ json: { html: '<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Pré-agendamento</title>' +\n  '<style>body{font-family:system-ui;max-width:520px;margin:40px auto;padding:0 16px}button{font-size:18px;padding:10px 18px;margin-right:8px}</style>' + corpo } }];\n"
+   },
+   "id": "7acf2d45-6671-4fbc-b89c-9937bcd5da96"
+  },
+  {
+   "name": "Mostrar",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    960,
+    -120
+   ],
+   "parameters": {
+    "respondWith": "text",
+    "responseBody": "={{ $json.html }}",
+    "options": {
+     "responseHeaders": {
+      "entries": [
+       {
+        "name": "Content-Type",
+        "value": "text/html; charset=utf-8"
+       }
+      ]
+     }
+    }
+   },
+   "id": "3af579e8-6881-42cf-8e37-aa21cf32dbcb"
+  },
+  {
+   "name": "Decidir",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "alwaysOutputData": true,
+   "position": [
+    480,
+    120
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with d as (\n  select * from atom_rec.despacho\n   where link_token = $1 and origem = 'pre_agendamento' and situacao = 'aguardando_confirmacao' and $2 in ('confirmar', 'recusar')\n   for update\n), p as (\n  update recepcao.pre_agendamento p set situacao = case when $2 = 'confirmar' then 'confirmado' else 'recusado' end, atualizada_em = now()\n    from d where p.id = d.registro_id and p.situacao = 'pendente_confirmacao'\n  returning p.id, p.sessao_id, p.inicio, p.modalidade, p.responsavel\n), u as (\n  update atom_rec.despacho x set situacao = case when $2 = 'confirmar' then 'confirmado' else 'recusado' end,\n         cliente_avisado_em = now(), atualizado_em = now()\n    from p where x.link_token = $1\n  returning x.id\n)\nselect (select count(*) from u) > 0 as feito, $2 as acao, p.inicio::text as inicio, p.modalidade, p.responsavel, s.conversa_externa,\n       s.contato_externo, s.id as sessao_id, c.telefone,\n       (select valor #>> '{}' from atom_rec.config where chave = 'numero_alertas') as numero_alertas,\n       (select valor #>> '{}' from atom_rec.config where chave = 'instancia_evolution') as instancia\n  from p join recepcao.sessao s on s.id = p.sessao_id left join atom_rec.contato c on c.contato_externo = s.contato_externo;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ String($json.body.t || '').replace(/[^0-9a-f]/g, '').slice(0, 64), String($json.body.a || '') ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "259ff1af-6fdf-4552-a4cc-0ae10ffb29eb"
+  },
+  {
+   "name": "Avisos",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    720,
+    120
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "const r = $json;\nif (!r.feito) return [{ json: { feito: false, mensagens: [] } }];\nconst ini = DateTime.fromISO(String(r.inicio)).setZone('America/Sao_Paulo');\nconst quando = ini.setLocale('pt-BR').toFormat(\"cccc, dd/MM, 'às' HH'h'mm\");\nconst onde = r.modalidade === 'videoconferencia' ? 'por videoconferência; o link chega por aqui antes do horário' : 'na sede do escritório Hostins Schramm';\nconst mensagens = [];\nif (r.acao === 'confirmar') mensagens.push({ telefone: r.telefone, tipo: 'confirmacao', contato_externo: r.contato_externo, sessao_id: r.sessao_id,\n  texto: 'Olá! Seu atendimento está confirmado para ' + quando + ', ' + onde + '. Se precisar remarcar, é só avisar por aqui.' });\nelse {\n  mensagens.push({ telefone: r.telefone, tipo: 'confirmacao', contato_externo: r.contato_externo, sessao_id: r.sessao_id,\n    texto: 'Olá! Não conseguimos manter o horário pré-agendado. Nossa equipe vai falar com você por aqui para combinar um novo horário.' });\n  if (r.numero_alertas) mensagens.push({ telefone: r.numero_alertas, tipo: 'alerta', contato_externo: 'interno',\n    texto: 'ATOM · Recepção: um pré-agendamento foi recusado pelo advogado. Combinar novo horário com o contato.' });\n}\nreturn [{ json: { feito: true, acao: r.acao, mensagens, ensaio: String(r.conversa_externa || '').startsWith('teste-'), instancia: r.instancia, partes_maximas: 1 } }];\n"
+   },
+   "id": "6ff831a4-2928-4aaf-a53c-91bc6b4f9a43"
+  },
+  {
+   "name": "Avisar?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    960,
+    120
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "c1",
+       "leftValue": "={{ $json.mensagens.length > 0 }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "42fc5be6-0ebf-49b0-84f9-dff8cc7d117c"
+  },
+  {
+   "name": "Envio",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.2,
+   "alwaysOutputData": true,
+   "position": [
+    1200,
+    60
+   ],
+   "parameters": {
+    "source": "database",
+    "workflowId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "fkUzhLCswfpkRMQd"
+    },
+    "mode": "once",
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "id": "e97e59a3-d7bf-4265-a41d-03eff6bbf283"
+  },
+  {
+   "name": "Resposta",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    1440,
+    120
+   ],
+   "parameters": {
+    "respondWith": "text",
+    "responseBody": "={{ '<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Pré-agendamento</title><body style=\"font-family:system-ui;max-width:520px;margin:40px auto;padding:0 16px\"><h1>' + ($('Avisos').first().json.feito ? ($('Avisos').first().json.acao === 'confirmar' ? 'Confirmado' : 'Recusado') + '</h1><p>O contato foi avisado pelo WhatsApp.' : 'Nada mudou</h1><p>Este pré-agendamento não está mais aguardando confirmação.') + '</p>' }}",
+    "options": {
+     "responseHeaders": {
+      "entries": [
+       {
+        "name": "Content-Type",
+        "value": "text/html; charset=utf-8"
+       }
+      ]
+     }
+    }
+   },
+   "id": "8ee0bfdb-1f2b-4e18-bd68-d53fca1de1e7"
+  }
+ ],
+ "connections": {
+  "Link": {
+   "main": [
+    [
+     {
+      "node": "Ler",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Decidir",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ler": {
+   "main": [
+    [
+     {
+      "node": "Página",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Página": {
+   "main": [
+    [
+     {
+      "node": "Mostrar",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Decidir": {
+   "main": [
+    [
+     {
+      "node": "Avisos",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Avisos": {
+   "main": [
+    [
+     {
+      "node": "Avisar?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Avisar?": {
+   "main": [
+    [
+     {
+      "node": "Envio",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Resposta",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Envio": {
+   "main": [
+    [
+     {
+      "node": "Resposta",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "saveManualExecutions": false,
+  "saveDataErrorExecution": "all",
+  "saveDataSuccessExecution": "none",
+  "executionTimeout": 60,
+  "errorWorkflow": "Foh4eRfzdH8HRBqK",
+  "timezone": "America/Sao_Paulo",
+  "executionOrder": "v1",
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}

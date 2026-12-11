@@ -1,0 +1,276 @@
+{
+ "id": "OwaTGr8IPyHS6nUz",
+ "name": "ATOM · REC · Resumo diário",
+ "nodes": [
+  {
+   "name": "Nota",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -40,
+    -360
+   ],
+   "parameters": {
+    "content": "## ATOM · REC · Resumo diário\n\nTodo dia às 18h manda ao número de alertas um resumo só com números: conversas, passagens à equipe, tarefas no AutoJur, falhas, erros, custo do mês e % do teto, conexão e conversas longas. Sem número de alertas configurado, não envia. Prévia: GET /webhook/atom-rec-resumo (segredo da auditoria), que não envia nada. Gerado por hsadv/n8n/atom/montar_rec.py.",
+    "height": 260,
+    "width": 520,
+    "color": 5
+   },
+   "id": "681a0ce4-7745-448e-a147-d5ef6a329161"
+  },
+  {
+   "name": "Às 18h",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    240,
+    0
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "0 18 * * *"
+      }
+     ]
+    }
+   },
+   "id": "1608aa54-9372-4d05-9b4f-139ee303ef39"
+  },
+  {
+   "name": "Números do dia",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    480,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with s as (select * from recepcao.sessao where conversa_externa like 'wa-%'),\ncfg as (select jsonb_object_agg(chave, valor) as c from atom_rec.config),\n-- Eventos e envios dos ensaios (números fictícios, DDD 00) não entram no resumo.\nfic as (select contato_externo from atom_rec.contato where telefone like '5500%'),\nev as (select * from atom_rec.evento\n        where criado_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo') and coalesce(contato_externo, '') not in (select contato_externo from fic))\nselect jsonb_build_object(\n  'conversas_hoje', (select count(*) from s where criada_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),\n  'contatos_hoje', (select count(distinct contato_externo) from s where criada_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),\n  'recebidas_hoje', (select count(*) from recepcao.mensagem m join s on s.id = m.sessao_id\n                      where m.direcao = 'recebida' and m.criada_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),\n  'respostas_hoje', (select count(*) from atom_rec.envio where tipo = 'resposta' and situacao = 'enviado' and criado_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),\n  'transferidas_hoje', (select count(*) from recepcao.turno t join s on s.id = t.sessao_id\n                         where t.resultado = 'transferido' and t.iniciado_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),\n  'humano_assumiu_hoje', (select count(*) from ev where tipo = 'humano_assumiu'),\n  'tarefas_hoje', (select count(*) from atom_rec.despacho where tarefa_autojur is not null and atualizado_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),\n  'despachos_falha', (select count(*) from atom_rec.despacho where situacao = 'falha'),\n  'despachos_esgotados', (select count(*) from atom_rec.despacho where situacao = 'falha' and tentativas >= 5),\n  'pre_agendamentos_aguardando', (select count(*) from atom_rec.despacho where origem = 'pre_agendamento' and situacao = 'aguardando_confirmacao'),\n  'envios_falha_hoje', (select count(*) from atom_rec.envio where situacao = 'falha' and criado_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')\n                          and contato_externo not in (select contato_externo from fic)),\n  'erros_hoje', (select count(*) from ev where tipo = 'erro'),\n  'arquivos_recusados_hoje', (select count(*) from ev where tipo in ('arquivo_recusado', 'audio')),\n  'limite_hora_hoje', (select count(*) from ev where tipo = 'limite_hora'),\n  'gasto_mes_brl', round((select coalesce(sum(custo_estimado_brl), 0) from recepcao.turno where iniciado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo'))\n                  + (select coalesce(sum(custo_estimado_brl), 0) from atom_rec.memoria_sessao where gerado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')), 2),\n  'teto_brl', (select (c ->> 'teto_mensal_brl')::numeric from cfg),\n  'conexao', (select detalhe ->> 'estado' from atom_rec.evento where tipo = 'conexao' order by id desc limit 1),\n  'conversas_longas', (select count(*) from s where encerrada_em is null and length(coalesce(historico_modelo::text, '')) > 150000),\n  'agente_ligado', (select (c ->> 'agente_ligado')::boolean from cfg),\n  'numeros_liberados', (select count(*) from atom_rec.numero_liberado where ativo),\n  'numero_alertas', (select nullif(c ->> 'numero_alertas', '') from cfg),\n  'instancia', (select c ->> 'instancia_evolution' from cfg)\n) as r;",
+    "options": {
+     "connectionTimeout": 20
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "9d4f466f-d49f-4213-976a-7f4015af1a3c"
+  },
+  {
+   "name": "Texto",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    720,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// Texto do resumo do dia: só números, nenhum conteúdo de conversa e nenhum telefone.\nconst r = $json.r || {};\nconst n = (x) => Number(x || 0);\nconst pct = r.teto_brl ? Math.round(100 * n(r.gasto_mes_brl) / n(r.teto_brl)) : null;\nconst dia = $now.setZone('America/Sao_Paulo').toFormat('dd/MM');\nconst linhas = [\n  'ATOM · Recepção virtual · resumo de ' + dia,\n  'Conversas: ' + n(r.conversas_hoje) + ' (' + n(r.contatos_hoje) + ' contatos) · mensagens recebidas: ' + n(r.recebidas_hoje) + ' · respostas: ' + n(r.respostas_hoje),\n  'Passadas à equipe: ' + n(r.transferidas_hoje) + ' · equipe assumiu pelo celular: ' + n(r.humano_assumiu_hoje),\n  'Tarefas no AutoJur hoje: ' + n(r.tarefas_hoje) + ' · pré-agendamentos aguardando confirmação: ' + n(r.pre_agendamentos_aguardando),\n  'Custo do mês: R$ ' + n(r.gasto_mes_brl).toFixed(2).replace('.', ',') + (pct !== null ? ' (' + pct + '% do teto de R$ ' + n(r.teto_brl).toFixed(0) + ')' : ''),\n];\nconst prob = [];\nif (n(r.despachos_falha)) prob.push(n(r.despachos_falha) + ' despacho(s) com falha' + (n(r.despachos_esgotados) ? ', ' + n(r.despachos_esgotados) + ' sem novas tentativas' : ''));\nif (n(r.envios_falha_hoje)) prob.push(n(r.envios_falha_hoje) + ' envio(s) com falha');\nif (n(r.erros_hoje)) prob.push(n(r.erros_hoje) + ' erro(s) de execução');\nif (n(r.limite_hora_hoje)) prob.push(n(r.limite_hora_hoje) + ' contato(s) no limite por hora');\nif (n(r.conversas_longas)) prob.push(n(r.conversas_longas) + ' conversa(s) longa(s) demais');\nif (r.conexao && r.conexao !== 'open') prob.push('WhatsApp desconectado (' + r.conexao + ')');\nif (r.agente_ligado === false) prob.push('agente DESLIGADO');\nlinhas.push(prob.length ? 'Atenção: ' + prob.join('; ') + '.' : 'Sem falhas registradas.');\nif (n(r.arquivos_recusados_hoje)) linhas.push('Áudios ou arquivos recusados: ' + n(r.arquivos_recusados_hoje));\nconst texto = linhas.join('\\n');\nconst destino = r.numero_alertas && /^[0-9]{12,13}$/.test(String(r.numero_alertas)) ? String(r.numero_alertas) : null;\nconst numeros = { ...r, numero_alertas: r.numero_alertas ? 'configurado' : 'não configurado' };\nreturn [{ json: { texto, numeros, enviar: !!destino, mensagens: destino ? [{ telefone: destino, texto, tipo: 'alerta', contato_externo: 'interno' }] : [],\n  ensaio: false, instancia: r.instancia || 'Hostins Schramm', partes_maximas: 1 } }];\n"
+   },
+   "id": "ac12ff83-4469-43d3-8766-dbde7689eda6"
+  },
+  {
+   "name": "Enviar?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    960,
+    0
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "c1",
+       "leftValue": "={{ $json.enviar === true }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "b180bc17-7c14-42aa-a3a1-2f87ce953804"
+  },
+  {
+   "name": "Envio",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.2,
+   "position": [
+    1200,
+    0
+   ],
+   "parameters": {
+    "source": "database",
+    "workflowId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "fkUzhLCswfpkRMQd"
+    },
+    "mode": "once",
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "id": "9ccfe70b-d1d5-4712-9be5-7418a695a4c2"
+  },
+  {
+   "name": "Prévia",
+   "webhookId": "a1b2c3d4-5e6f-4789-9abc-def012345678",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    200
+   ],
+   "parameters": {
+    "httpMethod": "GET",
+    "path": "atom-rec-resumo",
+    "authentication": "headerAuth",
+    "responseMode": "lastNode",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "2knghIZx2ZQ5RkQt",
+     "name": "ATOM · REC · Auditoria · Token"
+    }
+   },
+   "id": "e5cc088b-8ed8-4d88-ad2a-5fec922aa664"
+  },
+  {
+   "name": "Números (prévia)",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    240,
+    200
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with s as (select * from recepcao.sessao where conversa_externa like 'wa-%'),\ncfg as (select jsonb_object_agg(chave, valor) as c from atom_rec.config),\n-- Eventos e envios dos ensaios (números fictícios, DDD 00) não entram no resumo.\nfic as (select contato_externo from atom_rec.contato where telefone like '5500%'),\nev as (select * from atom_rec.evento\n        where criado_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo') and coalesce(contato_externo, '') not in (select contato_externo from fic))\nselect jsonb_build_object(\n  'conversas_hoje', (select count(*) from s where criada_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),\n  'contatos_hoje', (select count(distinct contato_externo) from s where criada_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),\n  'recebidas_hoje', (select count(*) from recepcao.mensagem m join s on s.id = m.sessao_id\n                      where m.direcao = 'recebida' and m.criada_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),\n  'respostas_hoje', (select count(*) from atom_rec.envio where tipo = 'resposta' and situacao = 'enviado' and criado_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),\n  'transferidas_hoje', (select count(*) from recepcao.turno t join s on s.id = t.sessao_id\n                         where t.resultado = 'transferido' and t.iniciado_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),\n  'humano_assumiu_hoje', (select count(*) from ev where tipo = 'humano_assumiu'),\n  'tarefas_hoje', (select count(*) from atom_rec.despacho where tarefa_autojur is not null and atualizado_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),\n  'despachos_falha', (select count(*) from atom_rec.despacho where situacao = 'falha'),\n  'despachos_esgotados', (select count(*) from atom_rec.despacho where situacao = 'falha' and tentativas >= 5),\n  'pre_agendamentos_aguardando', (select count(*) from atom_rec.despacho where origem = 'pre_agendamento' and situacao = 'aguardando_confirmacao'),\n  'envios_falha_hoje', (select count(*) from atom_rec.envio where situacao = 'falha' and criado_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')\n                          and contato_externo not in (select contato_externo from fic)),\n  'erros_hoje', (select count(*) from ev where tipo = 'erro'),\n  'arquivos_recusados_hoje', (select count(*) from ev where tipo in ('arquivo_recusado', 'audio')),\n  'limite_hora_hoje', (select count(*) from ev where tipo = 'limite_hora'),\n  'gasto_mes_brl', round((select coalesce(sum(custo_estimado_brl), 0) from recepcao.turno where iniciado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo'))\n                  + (select coalesce(sum(custo_estimado_brl), 0) from atom_rec.memoria_sessao where gerado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')), 2),\n  'teto_brl', (select (c ->> 'teto_mensal_brl')::numeric from cfg),\n  'conexao', (select detalhe ->> 'estado' from atom_rec.evento where tipo = 'conexao' order by id desc limit 1),\n  'conversas_longas', (select count(*) from s where encerrada_em is null and length(coalesce(historico_modelo::text, '')) > 150000),\n  'agente_ligado', (select (c ->> 'agente_ligado')::boolean from cfg),\n  'numeros_liberados', (select count(*) from atom_rec.numero_liberado where ativo),\n  'numero_alertas', (select nullif(c ->> 'numero_alertas', '') from cfg),\n  'instancia', (select c ->> 'instancia_evolution' from cfg)\n) as r;",
+    "options": {
+     "connectionTimeout": 20
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "7cac48cd-7749-4ca4-ab18-0d7d9325d03f"
+  },
+  {
+   "name": "Texto (prévia)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    480,
+    200
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// Texto do resumo do dia: só números, nenhum conteúdo de conversa e nenhum telefone.\nconst r = $json.r || {};\nconst n = (x) => Number(x || 0);\nconst pct = r.teto_brl ? Math.round(100 * n(r.gasto_mes_brl) / n(r.teto_brl)) : null;\nconst dia = $now.setZone('America/Sao_Paulo').toFormat('dd/MM');\nconst linhas = [\n  'ATOM · Recepção virtual · resumo de ' + dia,\n  'Conversas: ' + n(r.conversas_hoje) + ' (' + n(r.contatos_hoje) + ' contatos) · mensagens recebidas: ' + n(r.recebidas_hoje) + ' · respostas: ' + n(r.respostas_hoje),\n  'Passadas à equipe: ' + n(r.transferidas_hoje) + ' · equipe assumiu pelo celular: ' + n(r.humano_assumiu_hoje),\n  'Tarefas no AutoJur hoje: ' + n(r.tarefas_hoje) + ' · pré-agendamentos aguardando confirmação: ' + n(r.pre_agendamentos_aguardando),\n  'Custo do mês: R$ ' + n(r.gasto_mes_brl).toFixed(2).replace('.', ',') + (pct !== null ? ' (' + pct + '% do teto de R$ ' + n(r.teto_brl).toFixed(0) + ')' : ''),\n];\nconst prob = [];\nif (n(r.despachos_falha)) prob.push(n(r.despachos_falha) + ' despacho(s) com falha' + (n(r.despachos_esgotados) ? ', ' + n(r.despachos_esgotados) + ' sem novas tentativas' : ''));\nif (n(r.envios_falha_hoje)) prob.push(n(r.envios_falha_hoje) + ' envio(s) com falha');\nif (n(r.erros_hoje)) prob.push(n(r.erros_hoje) + ' erro(s) de execução');\nif (n(r.limite_hora_hoje)) prob.push(n(r.limite_hora_hoje) + ' contato(s) no limite por hora');\nif (n(r.conversas_longas)) prob.push(n(r.conversas_longas) + ' conversa(s) longa(s) demais');\nif (r.conexao && r.conexao !== 'open') prob.push('WhatsApp desconectado (' + r.conexao + ')');\nif (r.agente_ligado === false) prob.push('agente DESLIGADO');\nlinhas.push(prob.length ? 'Atenção: ' + prob.join('; ') + '.' : 'Sem falhas registradas.');\nif (n(r.arquivos_recusados_hoje)) linhas.push('Áudios ou arquivos recusados: ' + n(r.arquivos_recusados_hoje));\nconst texto = linhas.join('\\n');\nconst destino = r.numero_alertas && /^[0-9]{12,13}$/.test(String(r.numero_alertas)) ? String(r.numero_alertas) : null;\nconst numeros = { ...r, numero_alertas: r.numero_alertas ? 'configurado' : 'não configurado' };\nreturn [{ json: { previa: true, texto, numeros, enviar: !!destino, mensagens: destino ? [{ telefone: destino, texto, tipo: 'alerta', contato_externo: 'interno' }] : [],\n  ensaio: false, instancia: r.instancia || 'Hostins Schramm', partes_maximas: 1 } }];\n"
+   },
+   "id": "feb4407f-f27f-44f3-80a9-d520fb3c5245"
+  }
+ ],
+ "connections": {
+  "Às 18h": {
+   "main": [
+    [
+     {
+      "node": "Números do dia",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Números do dia": {
+   "main": [
+    [
+     {
+      "node": "Texto",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Texto": {
+   "main": [
+    [
+     {
+      "node": "Enviar?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Enviar?": {
+   "main": [
+    [
+     {
+      "node": "Envio",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prévia": {
+   "main": [
+    [
+     {
+      "node": "Números (prévia)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Números (prévia)": {
+   "main": [
+    [
+     {
+      "node": "Texto (prévia)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "saveManualExecutions": false,
+  "saveDataErrorExecution": "all",
+  "saveDataSuccessExecution": "none",
+  "executionTimeout": 120,
+  "errorWorkflow": "Foh4eRfzdH8HRBqK",
+  "timezone": "America/Sao_Paulo",
+  "executionOrder": "v1",
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}

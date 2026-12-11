@@ -196,11 +196,71 @@ def t19():
     return ok, {'eventos': tipos(r), 'envios': envios(r), 'humano': r['sessoes'][-1]['humano'] if r['sessoes'] else None}
 
 
+def conversar(tel, falas, extra, caso):
+    """Manda cada fala e espera a resposta do agente antes da próxima (ferramentas reais, conversa teste-)."""
+    cfg = {'janela_segundos': 3}
+    r = {'envios': []}
+    for f in falas:
+        antes = len(envios(r, 'resposta'))
+        enviar(carga(tel, f if isinstance(f, dict) else texto(f)), [tel], config=cfg, caso=caso, extra=extra)
+        r = esperar(tel, lambda x: len(envios(x, 'resposta')) > antes, limite=180)
+    return r
+
+
+def t14_t17():
+    """T14 documento, T15 prospecção (modo teste: pasta do cliente fictício), T16 pré-agendamento e T17 transferência.
+
+    Ferramentas reais numa conversa teste-wa-; o despacho em modo teste grava só na pasta TESTE ASSISTENTE VIRTUAL."""
+    tel = fone()
+    ex = {'ferramentas_reais': True}
+    falas = [
+        'Boa tarde! Fui demitido sem justa causa há duas semanas e a empresa não pagou as verbas rescisórias. '
+        'Gostaria de marcar uma consulta com um advogado trabalhista.',
+        'Meu nome é Pessoa Ficticia Teste. Trabalhei 3 anos como auxiliar administrativo numa transportadora em '
+        'Blumenau. Não é urgente.',
+        'Prefiro presencial. Quais horários vocês têm na próxima semana?',
+        'Pode ser o primeiro horário que você mostrou.',
+        'Isso, pode reservar. Vou mandar também o termo de rescisão.',
+        {'documentMessage': {'mimetype': 'application/pdf', 'fileLength': '48213', 'fileName': 'termo-rescisao.pdf',
+                             'caption': 'Segue o termo de rescisão'}},
+    ]
+    r = conversar(tel, falas, ex, 'T14-T17')
+    print('  conversa:', json.dumps({'ferramentas': r.get('ferramentas'), 'registros': r.get('registros'),
+                                     'respostas': [e['texto'] for e in envios(r, 'resposta')]}, ensure_ascii=False)[:1500],
+          flush=True)
+    finais = ('tarefa_criada', 'aguardando_confirmacao', 'ged_enviado', 'concluido', 'falha', 'dispensado')
+    r = esperar(tel, lambda x: x.get('despachos') and all(d['situacao'] in finais and
+                (d['origem'] != 'documento' or d['situacao'] != 'tarefa_criada') for d in x['despachos']),
+                limite=900, passo=30)
+    d = r.get('despachos') or []
+    print('  despachos:', json.dumps(d, ensure_ascii=False)[:1500], flush=True)
+    pre = [x for x in d if x['origem'] == 'pre_agendamento' and x['situacao'] == 'aguardando_confirmacao']
+    t16 = None
+    if pre:
+        link = BASE + '/rec-agendamento?t=' + pre[0]['link']
+        pagina = urllib.request.urlopen(link, timeout=30).read().decode()
+        resp = urllib.request.urlopen(urllib.request.Request(BASE + '/rec-agendamento', method='POST',
+                                      data=('t=' + pre[0]['link'] + '&a=confirmar').encode(),
+                                      headers={'Content-Type': 'application/x-www-form-urlencoded'}), timeout=60).read().decode()
+        r = esperar(tel, lambda x: any(y['origem'] == 'pre_agendamento' and y['compromisso'] for y in x['despachos'])
+                    and envios(x, 'confirmacao'), limite=600, passo=30)
+        t16 = 'Confirmar' in pagina and 'Confirmado' in resp and \
+            any(y['origem'] == 'pre_agendamento' and y['compromisso'] for y in r['despachos']) and \
+            any(e['situacao'] == 'ensaio' for e in envios(r, 'confirmacao'))
+    d = r.get('despachos') or []
+    tri = [x for x in d if x['origem'] == 'triagem']
+    doc = [x for x in d if x['origem'] == 'documento']
+    t15 = bool(tri) and all(x['tarefa'] for x in tri)
+    t14 = (bool(doc) and all(x['situacao'] == 'ged_enviado' and x['ged'] for x in doc)) if doc else None
+    t17 = all(x['tarefa'] for x in d if x['origem'] == 'transferencia') if any(x['origem'] == 'transferencia' for x in d) else None
+    return (t14, t15, t16, t17), {'despachos': d, 'registros': r.get('registros'), 'envios': envios(r, 'confirmacao')}
+
+
 CASOS = {'T01': t01, 'T02': t02, 'T03+T04': t03_t04, 'T06': t06, 'T07': t07, 'T08': t08, 'T09': t09, 'T10': t10,
-         'T11': t11, 'T19': t19}
+         'T11': t11, 'T19': t19, 'T14-T17': t14_t17}
 
 if __name__ == '__main__':
-    pedidos = sys.argv[1:] or list(CASOS)
+    pedidos = sys.argv[1:] or [c for c in CASOS if c != 'T14-T17']
     resultado = {}
     for nome in pedidos:
         try:
@@ -208,6 +268,6 @@ if __name__ == '__main__':
         except Exception as e:  # noqa: BLE001
             ok, det = False, {'excecao': str(e)[:300]}
         resultado[nome] = ok
-        print(nome, 'PASSOU' if (all(ok) if isinstance(ok, tuple) else ok) else 'FALHOU', ok,
+        print(nome, 'PASSOU' if (all(x is not False for x in ok) if isinstance(ok, tuple) else ok) else 'FALHOU', ok,
               json.dumps(det, ensure_ascii=False)[:900], flush=True)
     print(json.dumps(resultado))

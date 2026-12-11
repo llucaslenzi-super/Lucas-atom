@@ -16,7 +16,7 @@
     "width": 520,
     "color": 5
    },
-   "id": "24371f0b-0337-44f6-91c9-bff6e32ba0d5"
+   "id": "1b07b481-9934-4845-8aa4-558c02e82150"
   },
   {
    "name": "Webhook da Evolution",
@@ -40,7 +40,7 @@
      "name": "ATOM · REC · WhatsApp · Token"
     }
    },
-   "id": "d714e71c-9b40-4ab6-884a-2a10aebd7c33"
+   "id": "bff37023-c5e1-4897-be64-53c2647562d4"
   },
   {
    "name": "Ler o evento",
@@ -55,7 +55,7 @@
     "language": "javaScript",
     "jsCode": "// ATOM · Entrada · Ler o evento (plano 08, E2). Lê o webhook da Evolution 2.3 (messages.upsert, presence.update,\n// connection.update). Ensaio: cabeçalho x-atom-ensaio = 1, com sobreposições em x-atom-ensaio-config (JSON:\n// liberados, config, caso); só vale com o segredo do webhook, que o n8n já conferiu.\nconst it = $input.first().json;\nconst h = it.headers || {};\nconst b = it.body || {};\nconst ensaio = String(h['x-atom-ensaio'] || '') === '1';\nlet sobrepor = {};\nif (ensaio) { try { sobrepor = JSON.parse(String(h['x-atom-ensaio-config'] || '{}')) || {}; } catch (e) { sobrepor = {}; } }\nconst evento = String(b.event || '').toLowerCase().replace(/_/g, '.');\nconst d = b.data || {};\nconst base = { ensaio, sobrepor, evento, recebido_em: Date.now() };\nconst pn = (j) => (typeof j === 'string' && /@s\\.whatsapp\\.net$/.test(j) ? j.split('@')[0].split(':')[0] : '');\nconst num = (v) => (v && typeof v === 'object' ? Number(v.low || 0) + Number(v.high || 0) * 4294967296 : Number(v || 0));\nif (evento === 'presence.update') {\n  const pres = d.presences || {};\n  const estados = Object.values(pres).map((p) => p && p.lastKnownPresence);\n  const tel = pn(String(d.id || '')) || pn(Object.keys(pres)[0]);\n  return [{ json: { ...base, previa: 'presenca', telefone: tel, lid: null, digitando: estados.includes('composing') || estados.includes('recording') } }];\n}\nif (evento === 'connection.update') return [{ json: { ...base, previa: 'conexao', estado: String(d.state || ''), telefone: '', lid: null } }];\nif (evento !== 'messages.upsert') return [{ json: { ...base, previa: 'ignorar', motivo: 'outro_evento', telefone: '', lid: null } }];\nconst k = d.key || {};\nconst m = d.message || {};\nconst remoto = String(k.remoteJid || '');\nlet descarte = null;\nif (/@g\\.us$/.test(remoto)) descarte = 'grupo';\nelse if (/@broadcast$/.test(remoto)) descarte = 'status';\nelse if (/@newsletter$/.test(remoto)) descarte = 'canal';\nconst lid = /@lid$/.test(remoto) ? remoto : (/@lid$/.test(String(k.remoteJidAlt || '')) ? String(k.remoteJidAlt) : null);\nconst telefone = pn(remoto) || pn(k.remoteJidAlt) || pn(k.senderPn) || pn(d.remoteJidAlt) || '';\nlet tipo = 'outro', texto = '', mime = '', tamanho = 0, nome_arquivo = '';\nconst doc = m.documentMessage || ((m.documentWithCaptionMessage || {}).message || {}).documentMessage;\nif (m.conversation) { tipo = 'texto'; texto = m.conversation; }\nelse if (m.extendedTextMessage) { tipo = 'texto'; texto = m.extendedTextMessage.text || ''; }\nelse if (m.imageMessage) { tipo = 'imagem'; texto = m.imageMessage.caption || ''; mime = m.imageMessage.mimetype || 'image/jpeg'; tamanho = num(m.imageMessage.fileLength); }\nelse if (doc) { tipo = 'documento'; texto = doc.caption || ''; mime = doc.mimetype || ''; tamanho = num(doc.fileLength); nome_arquivo = String(doc.fileName || ''); }\nelse if (m.audioMessage) { tipo = 'audio'; mime = m.audioMessage.mimetype || 'audio/ogg'; tamanho = num(m.audioMessage.fileLength); }\nelse if (m.videoMessage) { tipo = 'video'; texto = m.videoMessage.caption || ''; mime = m.videoMessage.mimetype || 'video/mp4'; tamanho = num(m.videoMessage.fileLength); }\nelse if (m.stickerMessage) descarte = descarte || 'figurinha';\nelse if (m.reactionMessage) descarte = descarte || 'reacao';\nelse if (m.locationMessage || m.liveLocationMessage) descarte = descarte || 'localizacao';\nelse if (m.contactMessage || m.contactsArrayMessage) descarte = descarte || 'contato';\nelse if (m.protocolMessage) descarte = descarte || 'apagada_ou_protocolo';\nelse if (m.editedMessage) descarte = descarte || 'editada';\nelse descarte = descarte || 'tipo_desconhecido';\ntexto = String(texto || '').trim();\nconst fromMe = k.fromMe === true;\nconst cmd = fromMe ? texto.match(/^#(pausar|agente)\\b/i) : null;\nreturn [{ json: { ...base, previa: descarte ? 'descartar' : 'mensagem', motivo: descarte, id: String(k.id || ''), from_me: fromMe,\n  telefone, jid: telefone ? telefone + '@s.whatsapp.net' : null, lid, nome: String(d.pushName || '').slice(0, 80),\n  tipo, texto, mime, tamanho, nome_arquivo, comando: cmd ? cmd[1].toLowerCase() : null } }];\n"
    },
-   "id": "ebc70d04-b9b3-48c6-8d0f-cbc06e1a2ce5"
+   "id": "efbc300a-cfef-458e-950a-3b346402e098"
   },
   {
    "name": "Relevante?",
@@ -89,7 +89,7 @@
     },
     "options": {}
    },
-   "id": "e7af4b04-3e11-4e2e-85ed-8437d574d514"
+   "id": "7f5e3583-a35f-44b2-8bf6-f7109283349c"
   },
   {
    "name": "Estado",
@@ -113,7 +113,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "bbb97846-4859-40df-9d51-121b2ddcd265"
+   "id": "2aa38610-27f8-45c2-ad54-16a42ce86f98"
   },
   {
    "name": "Decidir",
@@ -128,7 +128,7 @@
     "language": "javaScript",
     "jsCode": "// ATOM · Entrada · Decidir: interruptor, lista de números liberados e tipo de evento. Nada é gravado sobre número fora\n// da lista além de um evento sem identificação.\nconst r = $('Ler o evento').first().json;\nconst s = $json;\nconst cfg = { ...(s.cfg || {}), ...(r.ensaio ? (r.sobrepor.config || {}) : {}) };\nconst tel = String(s.telefone || '');\nconst lista = r.ensaio && Array.isArray(r.sobrepor.liberados) ? r.sobrepor.liberados.map(String) : null;\nconst liberado = !!tel && (cfg.somente_liberados === false || (lista ? lista.includes(tel) : s.liberado_lista === true));\nlet rota = 'parar', evento = null;\nif (r.previa === 'conexao') { rota = 'evento'; evento = { tipo: 'conexao', detalhe: { estado: r.estado, origem: 'webhook' } }; }\nelse if (!liberado) { if (r.previa === 'mensagem' && !r.from_me) { rota = 'evento'; evento = { tipo: 'fora_da_lista', detalhe: {} }; } }\nelse if (r.previa === 'presenca') rota = 'presenca';\nelse if (r.previa === 'descartar') { rota = 'evento'; evento = { tipo: 'descartada', detalhe: { motivo: r.motivo } }; }\nelse if (r.from_me) rota = r.comando ? 'comando' : 'humano';\nelse if (cfg.agente_ligado === false) { rota = 'evento'; evento = { tipo: 'desligado', detalhe: {} }; }\nelse rota = 'mensagem';\nif (evento && r.ensaio) evento.detalhe.ensaio = true;\nreturn [{ json: { rota, evento, telefone: tel, cfg, ensaio: r.ensaio,\n  numero_alertas: cfg.numero_alertas ? String(cfg.numero_alertas) : null,\n  instancia: String(cfg.instancia_evolution || 'Hostins Schramm'), partes_maximas: Number(cfg.partes_maximas) || 3 } }];\n"
    },
-   "id": "2a1bad5b-89ad-4eed-bd79-c9d3b2128b53"
+   "id": "9f535581-470a-4c3e-9f72-c8d3db1eba95"
   },
   {
    "name": "Rota",
@@ -140,10 +140,10 @@
    ],
    "parameters": {
     "mode": "expression",
-    "numberOutputs": 5,
-    "output": "={{ [\"mensagem\", \"humano\", \"comando\", \"presenca\", \"evento\"].indexOf($json.rota) }}"
+    "numberOutputs": 6,
+    "output": "={{ ((i) => (i < 0 ? 5 : i))([\"mensagem\", \"humano\", \"comando\", \"presenca\", \"evento\"].indexOf($json.rota)) }}"
    },
-   "id": "87f48960-ed77-4e3b-8330-9afc8963d9a3"
+   "id": "508f73a3-5eaa-4809-9db7-410069a05bfe"
   },
   {
    "name": "Contexto",
@@ -155,7 +155,7 @@
    ],
    "parameters": {
     "operation": "executeQuery",
-    "query": "with ct as (select atom_rec.contato_id($1, $2, $3, $4) as contato),\ncv as (select (case when $5::boolean then 'teste-' else '' end) || contato as conversa, contato from ct)\nselect cv.contato as contato_externo, cv.conversa as conversa_externa,\n       (select count(*) from recepcao.mensagem m join recepcao.sessao s on s.id = m.sessao_id\n         where s.conversa_externa = cv.conversa and m.direcao = 'recebida' and m.criada_em > now() - interval '1 hour') as recebidas_hora,\n       (select coalesce(sum(t.custo_estimado_brl), 0) from recepcao.turno t\n         where t.iniciado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')) as gasto_mes_brl,\n       exists (select 1 from atom_rec.evento e where e.tipo = 'teto_alerta' and e.criado_em >= date_trunc('month', now())) as teto_alertado,\n       exists (select 1 from atom_rec.evento e where e.tipo = 'limite_hora' and e.contato_externo = cv.contato\n                  and e.criado_em > now() - interval '1 hour') as limite_alertado,\n       exists (select 1 from recepcao.mensagem m where m.mensagem_externa = $6) as duplicada,\n       (select s.atribuida_a_humano from recepcao.sessao s where s.conversa_externa = cv.conversa and s.encerrada_em is null) as com_humano\n  from cv;",
+    "query": "with ct as (select atom_rec.contato_id($1, $2, $3, $4) as contato),\ncv as (select (case when $5::boolean then 'teste-' else '' end) || contato as conversa, contato from ct)\nselect cv.contato as contato_externo, cv.conversa as conversa_externa,\n       (select count(*) from recepcao.mensagem m join recepcao.sessao s on s.id = m.sessao_id\n         where s.conversa_externa = cv.conversa and m.direcao = 'recebida' and m.criada_em > now() - interval '1 hour') as recebidas_hora,\n       (select coalesce(sum(t.custo_estimado_brl), 0) from recepcao.turno t\n         where t.iniciado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo'))\n       + (select coalesce(sum(m.custo_estimado_brl), 0) from atom_rec.memoria_sessao m\n         where m.gerado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')) as gasto_mes_brl,\n       exists (select 1 from atom_rec.evento e where e.tipo = 'teto_alerta' and e.criado_em >= date_trunc('month', now())) as teto_alertado,\n       exists (select 1 from atom_rec.evento e where e.tipo = 'limite_hora' and e.contato_externo = cv.contato\n                  and e.criado_em > now() - interval '1 hour') as limite_alertado,\n       exists (select 1 from recepcao.mensagem m where m.mensagem_externa = $6) as duplicada,\n       (select s.atribuida_a_humano from recepcao.sessao s where s.conversa_externa = cv.conversa and s.encerrada_em is null) as com_humano\n  from cv;",
     "options": {
      "connectionTimeout": 20,
      "queryReplacement": "={{ [ $json.telefone, $('Ler o evento').first().json.jid || '', $('Ler o evento').first().json.lid || '', $('Ler o evento').first().json.nome || '', $json.ensaio === true, 'wa-' + $('Ler o evento').first().json.id ] }}"
@@ -167,7 +167,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "f70aa48d-f3de-41ed-847c-a5f5c7d3bcd9"
+   "id": "65d87730-de67-47a3-8b26-0cb6128067dc"
   },
   {
    "name": "Classificar",
@@ -182,7 +182,7 @@
     "language": "javaScript",
     "jsCode": "// ATOM · Entrada · Classificar (plano 08, E2, E5): duplicada, limite por hora, arquivo e áudio, teto de gasto.\nconst r = $('Ler o evento').first().json;\nconst d = $('Decidir').first().json;\nconst c = $json;\nconst cfg = d.cfg;\nconst tel = d.telefone;\nconst contato = c.contato_externo;\nconst eventos = [];\nconst envios = [];\nconst alertar = (t) => { if (d.numero_alertas) envios.push({ telefone: d.numero_alertas, texto: 'ATOM · Recepção: ' + t, tipo: 'alerta', contato_externo: 'interno' }); };\nconst responder = (t) => envios.push({ telefone: tel, texto: t, tipo: 'padrao', contato_externo: contato });\nconst FRASE_AUDIO = 'Não consigo ouvir áudios por aqui. Pode me escrever, por favor?';\nconst FRASE_ARQUIVO = 'Esse tipo de arquivo eu não consigo receber por aqui. Se puder, envie em PDF, imagem, Word ou Excel, com até ' + cfg.tamanho_maximo_mb + ' MB.';\nconst FRASE_TETO = 'Recebemos a sua mensagem. Um atendente da nossa equipe vai continuar o seu atendimento por aqui. Permanecemos à disposição.';\nlet gravar = false, origem = 'texto', conteudo = r.texto, midia = null, marcar_humano = false, seguir = false;\nconst teto = Number(cfg.teto_mensal_brl), alerta = Number(cfg.alerta_teto_brl), gasto = Number(c.gasto_mes_brl);\nconst limite = Number(cfg.limite_mensagens_hora) || 20;\nconst tamanhoMax = Number(cfg.tamanho_maximo_mb || 16) * 1048576;\nconst aceitos = Array.isArray(cfg.tipos_aceitos) ? cfg.tipos_aceitos : [];\nif (c.duplicada) {\n  eventos.push({ tipo: 'duplicada', detalhe: {} });\n} else if (Number(c.recebidas_hora) >= limite) {\n  gravar = true;\n  eventos.push({ tipo: 'limite_hora', detalhe: { recebidas_hora: Number(c.recebidas_hora), limite } });\n  if (!c.limite_alertado) alertar('um contato passou de ' + limite + ' mensagens em 1 hora. O agente parou de responder a ele por enquanto.');\n} else {\n  if (['imagem', 'documento', 'video', 'audio'].includes(r.tipo)) {\n    const okTipo = aceitos.some((p) => String(r.mime || '').startsWith(p));\n    const okTamanho = !r.tamanho || r.tamanho <= tamanhoMax;\n    if (!okTipo || !okTamanho) {\n      eventos.push({ tipo: 'arquivo_recusado', detalhe: { tipo: r.tipo, mime: r.mime, mb: Math.round((r.tamanho / 1048576) * 10) / 10 } });\n      responder(FRASE_ARQUIVO);\n      if (r.texto) { gravar = true; seguir = true; }\n    } else if (r.tipo === 'audio') {\n      eventos.push({ tipo: 'audio', detalhe: {} });\n      gravar = true; origem = 'midia'; conteudo = null; midia = 'wa:' + r.id;\n      responder(FRASE_AUDIO);\n    } else {\n      // Até o Núcleo preencher midias_recebidas (pedido ao Dr. Fábio, plano 08, E9), o identificador vai no texto.\n      gravar = true; seguir = true; midia = 'wa:' + r.id; origem = r.texto ? 'legenda_midia' : 'midia';\n      const desc = r.tipo === 'imagem' ? 'imagem' : r.tipo === 'video' ? 'vídeo' : 'documento' + (r.nome_arquivo ? ' \"' + r.nome_arquivo.slice(0, 60) + '\"' : '');\n      conteudo = (r.texto ? r.texto + '\\n' : '') + '[arquivo recebido: ' + desc + '; identificador ' + midia + ']';\n    }\n  } else {\n    gravar = true; seguir = !!r.texto;\n  }\n  if (seguir && gasto >= teto) {\n    seguir = false;\n    eventos.push({ tipo: 'teto_atingido', detalhe: { gasto_mes_brl: gasto, teto } });\n    if (c.com_humano !== true) {\n      marcar_humano = true;\n      responder(FRASE_TETO);\n      alertar('o gasto do mês com o modelo chegou ao teto de R$ ' + teto + '. O agente parou e as conversas novas ficam com a equipe.');\n    }\n  } else if (gasto >= alerta && !c.teto_alertado) {\n    eventos.push({ tipo: 'teto_alerta', detalhe: { gasto_mes_brl: gasto, alerta } });\n    alertar('o gasto do mês com o modelo chegou a R$ ' + gasto.toFixed(2) + ', perto do teto de R$ ' + teto + '.');\n  }\n}\nif (r.ensaio) eventos.push({ tipo: 'ensaio', detalhe: { caso: r.sobrepor.caso || null } });\nreturn [{ json: { contato_externo: contato, conversa_externa: c.conversa_externa, telefone: tel,\n  mensagem_externa: 'wa-' + r.id, origem, conteudo: conteudo || '', midia_externa: midia || '', gravar, marcar_humano,\n  seguir, eventos, envios, ensaio: r.ensaio } }];\n"
    },
-   "id": "fcbbdb34-b4a5-4877-ac03-4af818007828"
+   "id": "4af201e2-abd4-44a2-ad65-5a9d90a69e4c"
   },
   {
    "name": "Especificação",
@@ -204,7 +204,7 @@
      "waitForSubWorkflow": true
     }
    },
-   "id": "571c283f-71f7-4d49-b506-1ad670975834"
+   "id": "4b5e539e-f87c-4096-82fa-f3d407719fde"
   },
   {
    "name": "Encerrar sessões inativas",
@@ -228,7 +228,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "98736e46-ab5c-451a-a88d-a8142b3deb2e"
+   "id": "6b7a0d7c-8875-43dc-93e1-172e32162751"
   },
   {
    "name": "Gravar a mensagem",
@@ -252,7 +252,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "09759f64-23e6-40c4-b4c1-e23025176f77"
+   "id": "371d78de-4f38-4f65-beee-a5b1b11bb7a7"
   },
   {
    "name": "Preparar os envios",
@@ -267,7 +267,7 @@
     "language": "javaScript",
     "jsCode": "const k = $('Classificar').first().json;\nconst d = $('Decidir').first().json;\nconst g = $json;\nreturn [{ json: {\n  mensagens: k.envios.map((m) => ({ ...m, sessao_id: m.tipo === 'alerta' ? null : g.sessao_id })),\n  ensaio: k.ensaio === true, instancia: d.instancia, partes_maximas: d.partes_maximas,\n  numero_alertas: d.numero_alertas, sessao_id: g.sessao_id, mensagem_id: g.mensagem_id,\n  seguir: k.seguir === true && g.mensagem_id != null,\n} }];\n"
    },
-   "id": "1349b475-b0c0-4f30-8352-26f19f1f0aba"
+   "id": "3e2f64ed-1ebf-4d36-9a14-f9bfda5044aa"
   },
   {
    "name": "Envios fixos?",
@@ -301,7 +301,7 @@
     },
     "options": {}
    },
-   "id": "5c815d39-9049-431e-be81-0f5d8faad106"
+   "id": "0abd3c38-6df0-4ac9-ae2b-2c80c408a116"
   },
   {
    "name": "Envio fixo",
@@ -324,7 +324,7 @@
      "waitForSubWorkflow": true
     }
    },
-   "id": "3407fdb2-7e78-40d1-8546-5a0f73adc643"
+   "id": "bc1ac29f-ebc9-4082-bb58-95cd816ad50a"
   },
   {
    "name": "Segue para o núcleo?",
@@ -358,7 +358,7 @@
     },
     "options": {}
    },
-   "id": "573ab13e-8c08-4c84-87e9-064209f30bdc"
+   "id": "ac9eaa21-6e4d-4fc6-9748-d6012f585372"
   },
   {
    "name": "Janela de silêncio",
@@ -374,7 +374,7 @@
     "amount": "={{ Number($('Decidir').first().json.cfg.janela_segundos) || 10 }}",
     "unit": "seconds"
    },
-   "id": "6255c2d3-0d19-4409-a9b2-974e55282add"
+   "id": "e0520054-759d-4e1a-9f4b-752b57cf3eb4"
   },
   {
    "name": "Conferir a janela",
@@ -398,7 +398,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "516773c1-f529-4d14-bee7-b508b73103be"
+   "id": "9e844432-c990-438a-99c5-49a965052170"
   },
   {
    "name": "Responder agora?",
@@ -413,7 +413,7 @@
     "language": "javaScript",
     "jsCode": "// Só a execução da mensagem mais nova responde. Enquanto o cliente digita, espera mais uma janela, até o máximo.\nconst j = $json;\nconst passou = (Date.now() - $('Ler o evento').first().json.recebido_em) / 1000;\nconst max = Number($('Decidir').first().json.cfg.espera_maxima_segundos) || 45;\nlet rota = 'parar';\nif (!j.mais_nova && j.pendentes && !j.com_humano) rota = j.digitando && passou < max ? 'esperar' : 'responder';\nreturn [{ json: { ...j, rota, passou: Math.round(passou) } }];\n"
    },
-   "id": "81ca1673-d15f-479a-a2b5-6578e87cbda0"
+   "id": "6d862976-6322-4576-a1e1-bed96534b7c2"
   },
   {
    "name": "Janela",
@@ -425,10 +425,10 @@
    ],
    "parameters": {
     "mode": "expression",
-    "numberOutputs": 2,
-    "output": "={{ [\"responder\", \"esperar\"].indexOf($json.rota) }}"
+    "numberOutputs": 3,
+    "output": "={{ ((i) => (i < 0 ? 2 : i))([\"responder\", \"esperar\"].indexOf($json.rota)) }}"
    },
-   "id": "8eb53608-e912-48f5-aa7a-df9d25a420d7"
+   "id": "1a6d3890-26eb-480f-a72a-66718f0d1a0d"
   },
   {
    "name": "Preparar o núcleo",
@@ -441,9 +441,9 @@
    "parameters": {
     "mode": "runOnceForAllItems",
     "language": "javaScript",
-    "jsCode": "// Reprocessamento: o Núcleo responde a todas as mensagens ainda não processadas da conversa. No máximo 3 rodadas.\nif ($runIndex >= 3) return [];\nconst k = $('Classificar').first().json;\n// Ensaio do caso T19: entrada incompleta faz o Núcleo falhar, para testar a passagem à equipe.\nconst forcar = k.ensaio === true && $('Ler o evento').first().json.sobrepor.forcar_erro_nucleo === true;\nreturn [{ json: { conversa_externa: k.conversa_externa, contato_externo: forcar ? '' : k.contato_externo, telefone: k.telefone,\n  mensagens: [], reprocessar: true, simular_ferramentas: k.ensaio === true } }];\n"
+    "jsCode": "// Reprocessamento: o Núcleo responde a todas as mensagens ainda não processadas da conversa. No máximo 3 rodadas.\nif ($runIndex >= 3) return [];\nconst k = $('Classificar').first().json;\n// Ensaio do caso T19: entrada incompleta faz o Núcleo falhar, para testar a passagem à equipe.\nconst sob = $('Ler o evento').first().json.sobrepor || {};\nconst forcar = k.ensaio === true && sob.forcar_erro_nucleo === true;\n// Ensaio dos despachos (T13 a T17): ferramentas reais numa conversa teste-, para gravar os registros de recepcao.\nconst reais = k.ensaio === true && sob.ferramentas_reais === true;\nreturn [{ json: { conversa_externa: k.conversa_externa, contato_externo: forcar ? '' : k.contato_externo, telefone: k.telefone,\n  mensagens: [], reprocessar: true, simular_ferramentas: k.ensaio === true && !reais } }];\n"
    },
-   "id": "9f8d1ed6-241f-4a98-a676-26d0d48b6e25"
+   "id": "41b476fa-b81a-4c21-8b61-6443d071ea4b"
   },
   {
    "name": "Núcleo",
@@ -466,7 +466,7 @@
      "waitForSubWorkflow": true
     }
    },
-   "id": "d7072ae2-29b7-47ee-bbcb-e09742983b70"
+   "id": "29020a98-70a3-4c0f-8154-4ce352f1b71b"
   },
   {
    "name": "Preparar a resposta",
@@ -481,7 +481,7 @@
     "language": "javaScript",
     "jsCode": "const s = $json;\nconst k = $('Classificar').first().json;\nconst p = $('Preparar os envios').first().json;\nconst resposta = String(s.resposta || '').trim();\nconst mensagens = [];\nif (resposta && !['ocupada', 'sem_mensagens', 'silencioso'].includes(s.resultado)) {\n  mensagens.push({ telefone: k.telefone, texto: resposta, tipo: 'resposta', contato_externo: k.contato_externo, sessao_id: s.sessao_id || p.sessao_id, turno_id: s.turno_id || null });\n}\nconst transferida = s.transferida === true && ['enviado', 'transferido', 'barrado', 'degradado'].includes(s.resultado);\nif (transferida && p.numero_alertas) {\n  mensagens.push({ telefone: p.numero_alertas, texto: 'ATOM · Recepção: uma conversa foi passada para a equipe pelo agente. A tarefa com a ficha segue para o AutoJur.', tipo: 'alerta', contato_externo: 'interno' });\n}\nreturn [{ json: { mensagens, ensaio: k.ensaio === true, instancia: p.instancia, partes_maximas: p.partes_maximas,\n  resultado: s.resultado, pendentes: Number(s.pendentes || 0) } }];\n"
    },
-   "id": "6eaa4171-4bcf-4f0f-9db0-b50c9a0fd9df"
+   "id": "694a829f-0a8f-425c-a360-83d6ab62f6f1"
   },
   {
    "name": "Envio da resposta",
@@ -504,7 +504,7 @@
      "waitForSubWorkflow": true
     }
    },
-   "id": "8007a6e5-2630-4eec-9384-8701254811e1"
+   "id": "73f18c56-753e-4dfd-982a-eedda65d6f25"
   },
   {
    "name": "Mais mensagens?",
@@ -538,7 +538,7 @@
     },
     "options": {}
    },
-   "id": "7b68856b-3e54-40d1-91a6-8df338cfd494"
+   "id": "84ca6c6b-788e-4019-8488-ed4d9de35c26"
   },
   {
    "name": "Falha do núcleo",
@@ -553,7 +553,7 @@
     "language": "javaScript",
     "jsCode": "const k = $('Classificar').first().json;\nconst p = $('Preparar os envios').first().json;\nconst mensagens = [{ telefone: k.telefone, texto: 'Recebemos a sua mensagem. Ela foi encaminhada para a nossa equipe, que dará continuidade ao seu atendimento. Permanecemos à disposição.', tipo: 'padrao', contato_externo: k.contato_externo, sessao_id: p.sessao_id }];\nif (p.numero_alertas) mensagens.push({ telefone: p.numero_alertas, texto: 'ATOM · Recepção: o agente falhou ao responder uma conversa, que passou para a equipe.', tipo: 'alerta', contato_externo: 'interno' });\nconst e = $json.error;\nreturn [{ json: { mensagens, ensaio: k.ensaio === true, instancia: p.instancia, partes_maximas: p.partes_maximas, sessao_id: p.sessao_id,\n  contato_externo: k.contato_externo, erro: String((e && (e.message || e)) || 'falha no Núcleo').slice(0, 120) } }];\n"
    },
-   "id": "60232991-9cd9-4a60-9aad-2c32c7c6749f"
+   "id": "8a80b2fa-796d-4f22-b61e-47cbb24472ad"
   },
   {
    "name": "Passar à equipe",
@@ -577,7 +577,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "ffe75824-a22a-46ca-8e38-8ccb224fa362"
+   "id": "a67e2d8e-7e58-4a8b-9501-1e585abe6f55"
   },
   {
    "name": "Montar o envio da falha",
@@ -592,7 +592,7 @@
     "language": "javaScript",
     "jsCode": "return [{ json: $('Falha do núcleo').first().json }];\n"
    },
-   "id": "3447153b-b5f3-4f13-ae17-ec66f3cbd759"
+   "id": "30e4c3e4-3248-4ae1-a5f8-87c346d9064b"
   },
   {
    "name": "Envio da falha",
@@ -615,7 +615,7 @@
      "waitForSubWorkflow": true
     }
    },
-   "id": "13bfa6fa-36cc-4e3c-805c-305dda0bc6b4"
+   "id": "afac6689-14c2-45e6-95ef-deea26b5cf6e"
   },
   {
    "name": "Esperar o eco",
@@ -631,7 +631,7 @@
     "amount": 8,
     "unit": "seconds"
    },
-   "id": "a3313ef7-efa5-49e7-a98e-c37d9711f62a"
+   "id": "d19f6a59-4907-4200-b814-075b5924ef6e"
   },
   {
    "name": "Equipe respondeu",
@@ -655,7 +655,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "dfe8e786-e60b-43f4-b77e-ea5460054490"
+   "id": "1eb3d2d3-8382-4420-acd8-886ae6a0e6f0"
   },
   {
    "name": "Comando",
@@ -679,7 +679,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "c70e22a4-1e8e-4c29-aa49-76d112dbf0d7"
+   "id": "837c8b5d-7b17-41da-a407-e1bab1d4b672"
   },
   {
    "name": "Cliente digitando",
@@ -703,7 +703,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "b0d16e79-436f-4f13-96a9-36fdf6cab9cf"
+   "id": "638b2906-5fd5-442a-8e9e-cf89e60ed4fa"
   },
   {
    "name": "Registrar o evento",
@@ -727,7 +727,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "9cb34385-6807-4c7b-8fb3-55f0c378a890"
+   "id": "2b5fb725-b135-46b8-9620-3a3ec9d0814b"
   }
  ],
  "connections": {

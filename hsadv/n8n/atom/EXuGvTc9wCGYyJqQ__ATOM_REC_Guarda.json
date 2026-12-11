@@ -1,0 +1,146 @@
+{
+ "id": "EXuGvTc9wCGYyJqQ",
+ "name": "ATOM · REC · Guarda",
+ "nodes": [
+  {
+   "name": "Nota",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -40,
+    -360
+   ],
+   "parameters": {
+    "content": "## ATOM · REC · Guarda (LGPD)\n\nTodo dia às 3h20 anonimiza, em atom_rec, o que passou do prazo (config guarda_dias, padrão 180, mínimo 30): texto dos envios, resumos de memória, detalhe dos eventos e nome, jid e lid dos contatos. Números e marcas ficam. O telefone fica enquanto o contato existir, porque liga as conversas ao número. As tabelas de recepcao ficam com a rotina do dono daquele esquema. POST /webhook/atom-rec-guarda-teste (segredo da auditoria) faz o mesmo só com os dados de teste, para o T21. Gerado por hsadv/n8n/atom/montar_rec.py.",
+    "height": 260,
+    "width": 520,
+    "color": 5
+   },
+   "id": "0d37a83a-c0d7-49d6-872c-2fa0ce303c67"
+  },
+  {
+   "name": "Às 3h20",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    240,
+    0
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "20 3 * * *"
+      }
+     ]
+    }
+   },
+   "id": "46489b23-21cd-4beb-a6f6-6e1b557eb6e0"
+  },
+  {
+   "name": "Anonimizar",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    480,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with cfg as (\n  select greatest(coalesce((select (valor #>> '{}')::int from atom_rec.config where chave = 'guarda_dias'), 180), 30) as dias,\n         coalesce((select valor <> 'false'::jsonb from atom_rec.config where chave = 'guarda_ligada'), true) as ligada\n), corte as (select now() - make_interval(days => dias) as em from cfg where ligada),\ne as (\n  update atom_rec.envio set conteudo = null, erro = null\n   where criado_em < (select em from corte) and (conteudo is not null or erro is not null)\n  returning 1\n), m as (\n  update atom_rec.memoria_sessao set resumo = null\n   where gerado_em < (select em from corte) and resumo is not null\n  returning 1\n), v as (\n  update atom_rec.evento set detalhe = jsonb_build_object('anonimizado_em', now())\n   where criado_em < (select em from corte) and not (detalhe ? 'anonimizado_em') and detalhe <> '{}'::jsonb\n  returning 1\n), c as (\n  update atom_rec.contato set nome_perfil = null, jid = null, lid = null, atualizado_em = now()\n   where atualizado_em < (select em from corte) and (nome_perfil is not null or jid is not null or lid is not null)\n  returning 1\n)\nselect (select dias from cfg) as dias, (select ligada from cfg) as ligada,\n       (select count(*) from e) as envios, (select count(*) from m) as resumos,\n       (select count(*) from v) as eventos, (select count(*) from c) as contatos;",
+    "options": {
+     "connectionTimeout": 20
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "2db8b583-9c0d-4476-9aa0-971f23252a52"
+  },
+  {
+   "name": "Ensaio",
+   "webhookId": "b2c3d4e5-6f70-4819-8abc-def123456789",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    200
+   ],
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "atom-rec-guarda-teste",
+    "authentication": "headerAuth",
+    "responseMode": "lastNode",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "2knghIZx2ZQ5RkQt",
+     "name": "ATOM · REC · Auditoria · Token"
+    }
+   },
+   "id": "865ca929-31d8-4177-88f7-04f98e45d312"
+  },
+  {
+   "name": "Anonimizar o teste",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    240,
+    200
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with t as (select id, contato_externo from recepcao.sessao where conversa_externa like 'teste-wa-%'),\nct as (select contato_externo from atom_rec.contato where telefone like '5500%'),\ne as (\n  update atom_rec.envio set conteudo = null, erro = null\n   where (sessao_id in (select id from t) or contato_externo in (select contato_externo from ct))\n     and (conteudo is not null or erro is not null)\n  returning 1\n), m as (\n  update atom_rec.memoria_sessao set resumo = null where sessao_id in (select id from t) and resumo is not null\n  returning 1\n), v as (\n  update atom_rec.evento set detalhe = jsonb_build_object('anonimizado_em', now())\n   where contato_externo in (select contato_externo from ct) and not (detalhe ? 'anonimizado_em') and detalhe <> '{}'::jsonb\n     and criado_em < now() - interval '1 minute'\n  returning 1\n), c as (\n  update atom_rec.contato set nome_perfil = null, jid = null, lid = null, atualizado_em = now()\n   where contato_externo in (select contato_externo from ct) and (nome_perfil is not null or jid is not null or lid is not null)\n  returning 1\n)\nselect jsonb_build_object('teste', true, 'envios', (select count(*) from e), 'resumos', (select count(*) from m),\n       'eventos', (select count(*) from v), 'contatos', (select count(*) from c),\n       'restam_envios_com_texto', (select count(*) from atom_rec.envio where (sessao_id in (select id from t)\n                                     or contato_externo in (select contato_externo from ct)) and conteudo is not null)) as r;",
+    "options": {
+     "connectionTimeout": 20
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "1a544309-5294-4071-b1e6-56ccbbbcae84"
+  }
+ ],
+ "connections": {
+  "Às 3h20": {
+   "main": [
+    [
+     {
+      "node": "Anonimizar",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ensaio": {
+   "main": [
+    [
+     {
+      "node": "Anonimizar o teste",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "saveManualExecutions": false,
+  "saveDataErrorExecution": "all",
+  "saveDataSuccessExecution": "none",
+  "executionTimeout": 120,
+  "errorWorkflow": "Foh4eRfzdH8HRBqK",
+  "timezone": "America/Sao_Paulo",
+  "executionOrder": "v1",
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}

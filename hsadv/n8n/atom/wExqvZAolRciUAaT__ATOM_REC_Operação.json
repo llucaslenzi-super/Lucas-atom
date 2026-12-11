@@ -16,7 +16,7 @@
     "width": 520,
     "color": 5
    },
-   "id": "34dfa1d4-59c8-412a-923e-75b9137d6c99"
+   "id": "2bb2f5d9-69c4-429c-98e9-c2ad9218dc6a"
   },
   {
    "name": "Pedido",
@@ -40,7 +40,7 @@
      "name": "ATOM · REC · Auditoria · Token"
     }
    },
-   "id": "ca732624-aedc-4151-813b-02df1c81eb56"
+   "id": "835fe6b2-95f0-4aad-a66f-4893d693d77e"
   },
   {
    "name": "Ação",
@@ -52,10 +52,10 @@
    ],
    "parameters": {
     "mode": "expression",
-    "numberOutputs": 4,
-    "output": "={{ [\"liberar\", \"bloquear\", \"alertas\", \"agente\"].indexOf($json.body.acao) }}"
+    "numberOutputs": 5,
+    "output": "={{ ((i) => (i < 0 ? 4 : i))([\"liberar\", \"bloquear\", \"alertas\", \"agente\"].indexOf($json.body.acao)) }}"
    },
-   "id": "40d9f8fa-805f-4bb1-a99c-5959ea8ed617"
+   "id": "8fa9d114-3b32-4c4f-9737-37c8b0b50f54"
   },
   {
    "name": "Liberar",
@@ -79,7 +79,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "5fd1f101-3dfc-4288-9d40-4041ef867bb3"
+   "id": "0ebf8ef7-c124-4352-8239-680f982bc989"
   },
   {
    "name": "Bloquear",
@@ -103,7 +103,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "f85a8be9-efcc-42ce-ad02-9feca573c3c5"
+   "id": "c9d143d5-f666-4542-91b7-0f66e6adc2d1"
   },
   {
    "name": "Alertas",
@@ -127,7 +127,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "8a4115a4-633e-4bf3-84fb-8fd435c24bf6"
+   "id": "74cec8b1-0a38-4b3b-aba3-4c70ab109905"
   },
   {
    "name": "Agente",
@@ -151,7 +151,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "933e9a45-47ed-4222-bf0c-4853de58fe30"
+   "id": "c24c632c-2a07-4a00-af68-43e67932202c"
   }
  ],
  "connections": {
