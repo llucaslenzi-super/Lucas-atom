@@ -16,7 +16,7 @@
     "width": 520,
     "color": 5
    },
-   "id": "fa6981e6-9f68-4ec9-ad37-62444f3b6c34"
+   "id": "7fbdb80f-2b83-486c-9680-7060d6037aa7"
   },
   {
    "name": "A cada 5 minutos",
@@ -36,7 +36,7 @@
      ]
     }
    },
-   "id": "ca0ce6d4-c6f5-4928-8244-cdfc4e272dc1"
+   "id": "cd03c134-e5c5-4b73-8b3e-c25b66e445ac"
   },
   {
    "name": "Enfileirar",
@@ -48,7 +48,7 @@
    ],
    "parameters": {
     "operation": "executeQuery",
-    "query": "with cfg as (select jsonb_object_agg(chave, valor) as c from atom_rec.config),\nconv as (\n  select s.id from recepcao.sessao s, cfg\n   where s.conversa_externa like 'wa-%'\n      or ((cfg.c ->> 'despacho_modo') = 'teste' and s.conversa_externa like 'teste-wa-%')\n), ins as (\n  insert into atom_rec.despacho (origem, registro_id, sessao_id, protocolo)\n  select 'solicitacao', x.id, x.sessao_id, x.protocolo from recepcao.solicitacao x\n   where x.sessao_id in (select id from conv) and x.situacao = 'registrada' and x.criada_em >= timestamptz '2026-12-11 18:40:00+00'\n  union all\n  select 'documento', min(d.id), min(d.sessao_id), d.protocolo from recepcao.documento d\n   where d.sessao_id in (select id from conv) and d.situacao in ('recebido', 'na_caixa') and d.criada_em >= timestamptz '2026-12-11 18:40:00+00' group by d.protocolo\n  union all\n  select 'triagem', t.id, t.sessao_id, t.protocolo from recepcao.triagem t\n   where t.sessao_id in (select id from conv) and t.criada_em > greatest(now() - interval '7 days', timestamptz '2026-12-11 18:40:00+00')\n  union all\n  select 'pre_agendamento', p.id, p.sessao_id, null from recepcao.pre_agendamento p\n   where p.sessao_id in (select id from conv) and p.situacao = 'pendente_confirmacao' and p.criada_em >= timestamptz '2026-12-11 18:40:00+00'\n  union all\n  select 'transferencia', f.id, t.sessao_id, null from recepcao.ferramenta_chamada f join recepcao.turno t on t.id = f.turno_id\n   where t.sessao_id in (select id from conv) and f.nome = 'transferir_para_humano' and f.sucesso\n     and f.criada_em > greatest(now() - interval '7 days', timestamptz '2026-12-11 18:40:00+00')\n  on conflict (origem, registro_id) do nothing\n  returning origem\n)\nselect (select c from cfg) as cfg, (select count(*) from ins) as novos;",
+    "query": "with cfg as (select jsonb_object_agg(chave, valor) as c from atom_rec.config),\nconv as (\n  select s.id from recepcao.sessao s, cfg\n   where s.conversa_externa like 'wa-%'\n      or ((cfg.c ->> 'despacho_modo') = 'teste' and s.conversa_externa like 'teste-wa-%')\n), ins as (\n  insert into atom_rec.despacho (origem, registro_id, sessao_id, protocolo)\n  select 'solicitacao', x.id, x.sessao_id, x.protocolo from recepcao.solicitacao x\n   where x.sessao_id in (select id from conv) and x.situacao = 'registrada' and x.criada_em >= timestamptz '2026-12-11 18:34:00+00'\n  union all\n  select 'documento', min(d.id), min(d.sessao_id), d.protocolo from recepcao.documento d\n   where d.sessao_id in (select id from conv) and d.situacao in ('recebido', 'na_caixa') and d.criada_em >= timestamptz '2026-12-11 18:34:00+00' group by d.protocolo\n  union all\n  select 'triagem', t.id, t.sessao_id, t.protocolo from recepcao.triagem t\n   where t.sessao_id in (select id from conv) and t.criada_em > greatest(now() - interval '7 days', timestamptz '2026-12-11 18:34:00+00')\n  union all\n  select 'pre_agendamento', p.id, p.sessao_id, null from recepcao.pre_agendamento p\n   where p.sessao_id in (select id from conv) and p.situacao = 'pendente_confirmacao' and p.criada_em >= timestamptz '2026-12-11 18:34:00+00'\n  union all\n  select 'transferencia', f.id, t.sessao_id, null from recepcao.ferramenta_chamada f join recepcao.turno t on t.id = f.turno_id\n   where t.sessao_id in (select id from conv) and f.nome = 'transferir_para_humano' and f.sucesso and not t.ferramentas_simuladas\n     and f.criada_em > greatest(now() - interval '7 days', timestamptz '2026-12-11 18:34:00+00')\n  on conflict (origem, registro_id) do nothing\n  returning origem\n)\nselect (select c from cfg) as cfg, (select count(*) from ins) as novos;",
     "options": {
      "connectionTimeout": 20
     }
@@ -59,7 +59,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "bcb52b7d-82b2-498f-be2e-fd878c3444af"
+   "id": "e970d5a6-bb0b-4989-96c2-c232bf56e59d"
   },
   {
    "name": "Ligado?",
@@ -93,7 +93,7 @@
     },
     "options": {}
    },
-   "id": "daa49194-0039-4f4e-aff6-5601cfbd40d3"
+   "id": "098f880e-ca64-4d17-8e4b-c8e7dae508aa"
   },
   {
    "name": "Pegar",
@@ -117,7 +117,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "10294669-d7a1-4036-9825-a52842401f08"
+   "id": "0f9faa08-64d2-4962-904c-b2f7fcbd1dfe"
   },
   {
    "name": "Planejar",
@@ -130,9 +130,9 @@
    "parameters": {
     "mode": "runOnceForAllItems",
     "language": "javaScript",
-    "jsCode": "// ATOM · Despacho · Planejar (plano 08, E6). Um passo por registro e por ciclo: pessoa -> pasta (prospecção) -> tarefa;\n// documento: tarefa -> GED; pré-agendamento: tarefa de confirmação -> (link do advogado) -> compromisso.\n// Modo teste: tudo vai para a pasta do cliente fictício TESTE ASSISTENTE VIRTUAL e nada de pessoa ou pasta é criado.\nconst cfg = $('Enfileirar').first().json.cfg || {};\nconst teste = cfg.despacho_modo !== 'real';\nconst PASTA_TESTE = Number(cfg.pasta_teste) || null;\nconst PADRAO = String(cfg.responsavel_padrao || 'Cristiane Schramm');\nconst TIPO_PROSPECCAO = cfg.tipo_pasta_prospeccao || null;\nconst N8N = String(cfg.endereco_n8n || 'https://n8n.hsadv.cloud');\nconst FERIADOS = new Set(['2026-12-25', '2027-01-01', '2027-02-08', '2027-02-09', '2027-03-26', '2027-04-21', '2027-05-01', '2027-05-27',\n  '2027-09-07', '2027-10-12', '2027-11-02', '2027-11-15', '2027-11-20', '2027-12-25']);\nconst hoje = $now.setZone('America/Sao_Paulo');\nfunction diaUtil(d, pular) {\n  let x = pular ? d.plus({ days: 1 }) : d;\n  for (let i = 0; i < 20; i++) { if (x.weekday < 6 && !FERIADOS.has(x.toISODate())) return x; x = x.plus({ days: 1 }); }\n  return x;\n}\nconst iso = (d) => d.toFormat(\"yyyy-MM-dd'T'00:00:00ZZ\");\nfunction fone(t) {\n  const s = String(t || '');\n  return s.length >= 12 ? '+' + s.slice(0, 2) + ' (' + s.slice(2, 4) + ') ' + s.slice(4, s.length - 4) + '-' + s.slice(-4) : 'não informado';\n}\nfunction plano(r) {\n  const dd = r.dados || {};\n  const proto = r.protocolo || dd.protocolo_triagem || ('REC-' + r.origem + '-' + r.registro_id);\n  const cliente = r.perfil === 'cliente' && r.pessoa_id;\n  const urg = dd.urgencia_declarada === true;\n  const nomeTriagem = dd.dados && (dd.dados.nome || dd.dados.nome_completo);\n  const nome = String(r.primeiro_nome || nomeTriagem || 'Contato do WhatsApp ' + String(r.telefone || '').slice(-4));\n  let evento = 'ATIVIDADE INTERNA', responsavel = PADRAO, titulo = '', corpo = [], prazo = diaUtil(hoje, !urg);\n  let compromisso = false, nova = 'tarefa_criada', vinculo = {};\n  if (r.origem === 'solicitacao') {\n    evento = 'Enviar/Responder Mensagem'; titulo = 'Pedido do cliente (' + String(dd.tipo || 'outro').replace(/_/g, ' ') + ')';\n    corpo.push('Pedido: ' + (dd.descricao || ''));\n    if (dd.advogado_mencionado) corpo.push('Advogado mencionado: ' + dd.advogado_mencionado);\n    if (dd.solicitante_terceiro) corpo.push('Pedido feito por terceiro: ' + JSON.stringify(dd.solicitante_terceiro));\n    if (dd.pasta_id) { vinculo = { pasta_id: Number(dd.pasta_id) }; responsavel = r.responsavel_pasta || PADRAO; }\n  } else if (r.origem === 'documento') {\n    evento = 'Análise de Documentos'; titulo = 'Documentos recebidos pelo WhatsApp';\n    corpo.push('Arquivos: ' + ((dd.midias || []).length) + '. Descrição do cliente: ' + (dd.descricao || 'não informada') + '.');\n    corpo.push('Os arquivos estão no GED desta tarefa.');\n    if (dd.pasta_id) { vinculo = { pasta_id: Number(dd.pasta_id) }; responsavel = r.responsavel_pasta || PADRAO; }\n  } else if (r.origem === 'triagem') {\n    titulo = cliente ? 'Novo assunto de cliente' : 'Prospecção: novo contato pelo WhatsApp';\n    corpo.push('Área provável: ' + (dd.area_provavel || 'não definida') + (urg ? ' · URGÊNCIA declarada pelo contato' : ''));\n    if (dd.advogado_pedido) corpo.push('Advogado pedido: ' + dd.advogado_pedido);\n    const dados = dd.dados || {};\n    for (const [k, v] of Object.entries(dados)) if (v !== null && v !== '' && typeof v !== 'object') corpo.push(k.replace(/_/g, ' ') + ': ' + String(v).slice(0, 600));\n  } else if (r.origem === 'pre_agendamento') {\n    const ini = DateTime.fromISO(String(dd.inicio)).setZone('America/Sao_Paulo');\n    const quando = ini.toFormat(\"dd/MM/yyyy 'às' HH'h'mm\") + ' (' + (dd.modalidade === 'videoconferencia' ? 'videoconferência' : 'presencial') + (dd.sala ? ', ' + dd.sala : '') + ')';\n    responsavel = String(dd.responsavel || PADRAO);\n    if (r.situacao === 'confirmado') {\n      compromisso = true; nova = 'concluido'; evento = 'Reunião Interna - primeiro atendimento';\n      titulo = 'Primeiro atendimento confirmado: ' + quando; prazo = ini;\n      corpo.push('Atendimento confirmado pelo advogado e avisado ao contato pelo WhatsApp.');\n    } else {\n      nova = 'aguardando_confirmacao'; titulo = 'Confirmar pré-agendamento: ' + quando;\n      prazo = diaUtil(hoje, false) < ini ? diaUtil(hoje, false) : ini;\n      corpo.push('O agente pré-agendou este horário. Confirme ou recuse pelo link (o contato é avisado pelo WhatsApp):');\n      corpo.push(N8N + '/webhook/rec-agendamento?t=' + r.link_token);\n    }\n    corpo.push('Triagem: ' + (dd.protocolo_triagem || '') + ' · Área: ' + (dd.area_provavel || ''));\n  } else if (r.origem === 'transferencia') {\n    const e = (dd.entrada || {});\n    const urgente = e.prioridade === 'urgente';\n    titulo = (urgente ? 'URGENTE · ' : '') + 'Conversa passada para a equipe pelo agente';\n    if (urgente) prazo = diaUtil(hoje, false);\n    corpo.push('Motivo: ' + String(e.motivo || e.resumo || e.razao || JSON.stringify(e)).slice(0, 800));\n  }\n  if (!vinculo.pasta_id && cliente) vinculo = { pessoa_id: Number(r.pessoa_id) };\n  const pessoaCriada = r.pessoa_autojur || r.pessoa_do_contato;\n  let passo = 'tarefa';\n  if (r.origem === 'pre_agendamento' && !['pendente_confirmacao', 'confirmado'].includes(String(dd.situacao)) && r.situacao !== 'confirmado') passo = 'dispensar';\n  else if (r.origem === 'documento' && r.tarefa_autojur) passo = 'ged';\n  else if (teste) vinculo = { pasta_id: PASTA_TESTE };\n  else if (!vinculo.pasta_id && !vinculo.pessoa_id) {\n    if (!pessoaCriada) passo = 'pessoa';\n    else if (r.origem === 'triagem' && TIPO_PROSPECCAO && !r.pasta_autojur) passo = 'pasta';\n    else vinculo = r.pasta_autojur ? { pasta_id: Number(String(r.pasta_autojur).split(':')[0]) } : { pessoa_id: Number(String(pessoaCriada).split(':')[0]) };\n  }\n  const cab = (teste ? '[TESTE do agente de recepção — modo teste, destino real seria ' + responsavel + '] ' : '') +\n    '[Recepção Virtual · WhatsApp] ' + titulo + ' · Protocolo ' + proto;\n  const conversa = (r.conversa || []).map((m) => m.de + ': ' + String(m.texto || '').replace(/\\s+/g, ' ')).join('\\n');\n  const conteudo = [cab, 'Contato: ' + nome + ' · WhatsApp ' + fone(r.telefone) + ' · ' + (cliente ? 'cliente identificado' : 'novo contato'),\n    ...corpo, conversa ? 'Últimas mensagens:\\n' + conversa : ''].filter(Boolean).join('\\n').slice(0, 7900);\n  const lote = 'recwa' + hoje.toFormat('yyyyMMdd');\n  const base = { despacho_id: r.id, origem: r.origem, registro_id: r.registro_id, protocolo: r.protocolo || '', passo, lote,\n    nova_situacao: nova, compromisso, responsavel: teste ? PADRAO : responsavel, tarefa_autojur: r.tarefa_autojur || '',\n    conversa_externa: r.conversa_externa, midias: (dd.midias || []), tentativas: Number(r.tentativas) };\n  if (passo === 'pessoa') {\n    return { ...base, url: 'https://hsadv.autojur.com.br/rest/importador/pessoa', corpo: { tipo: 'FISICA', nome: String(nomeTriagem || nome).slice(0, 150),\n      categoria: 'Cliente', papel_processual: 'CLIENTE', telefone: String(r.telefone || ''), ativo: true,\n      comentario: 'Cadastro criado pelo agente de recepção virtual (WhatsApp), protocolo ' + proto + '.',\n      migracao_id: 'rec-pessoa-' + r.contato_externo } };\n  }\n  if (passo === 'pasta') {\n    return { ...base, url: 'https://hsadv.autojur.com.br/rest/importador/pasta', corpo: { tipo_pasta: TIPO_PROSPECCAO, ativo: true,\n      assunto: ('Prospecção WhatsApp · ' + (dd.area_provavel || '')).slice(0, 200), cliente_principal: String(nomeTriagem || nome).slice(0, 150),\n      responsavel_interno: PADRAO, tag: 'Recepção Virtual', observacao: conteudo.slice(0, 3900), migracao_id: 'rec-pasta-' + r.origem + '-' + r.registro_id } };\n  }\n  const tarefa = { ...vinculo, tipo_evento: 'Providência Interna', evento, responsavel: base.responsavel, situacao: 'NOVA',\n    prazo_final: compromisso ? prazo.toISO({ suppressMilliseconds: true }) : iso(prazo), tag: 'Recepção Virtual', conteudo,\n    migracao_id: 'rec-' + r.origem + '-' + r.registro_id + (compromisso ? '-c' : '') };\n  if (compromisso) tarefa.local = (r.dados || {}).modalidade === 'videoconferencia' ? 'Videoconferência' : String((r.dados || {}).sala || 'Sala de reuniões');\n  return { ...base, url: 'https://hsadv.autojur.com.br/rest/importador/tarefa', corpo: tarefa };\n}\nreturn $input.all().map((it) => ({ json: plano(it.json) }));\n"
+    "jsCode": "// ATOM · Despacho · Planejar (plano 08, E6). Um passo por registro e por ciclo: pessoa -> pasta (prospecção) -> tarefa;\n// documento: tarefa -> GED; pré-agendamento: tarefa de confirmação -> (link do advogado) -> compromisso.\n// Modo teste: tudo vai para a pasta do cliente fictício TESTE ASSISTENTE VIRTUAL e nada de pessoa ou pasta é criado.\nconst cfg = $('Enfileirar').first().json.cfg || {};\nconst teste = cfg.despacho_modo !== 'real';\nconst PASTA_TESTE = Number(cfg.pasta_teste) || null;\nconst PADRAO = String(cfg.responsavel_padrao || 'Cristiane Schramm');\nconst TIPO_PROSPECCAO = cfg.tipo_pasta_prospeccao || null;\nconst N8N = String(cfg.endereco_n8n || 'https://n8n.hsadv.cloud');\nconst FERIADOS = new Set(['2026-12-25', '2027-01-01', '2027-02-08', '2027-02-09', '2027-03-26', '2027-04-21', '2027-05-01', '2027-05-27',\n  '2027-09-07', '2027-10-12', '2027-11-02', '2027-11-15', '2027-11-20', '2027-12-25']);\nconst hoje = $now.setZone('America/Sao_Paulo');\nfunction diaUtil(d, pular) {\n  let x = pular ? d.plus({ days: 1 }) : d;\n  for (let i = 0; i < 20; i++) { if (x.weekday < 6 && !FERIADOS.has(x.toISODate())) return x; x = x.plus({ days: 1 }); }\n  return x;\n}\n// O AutoJur recusa tarefa com a mesma pasta, evento, responsável e prazo (\"outro registro com as mesmas informações\").\n// Cada despacho ganha um horário próprio no dia do prazo, a partir das 8h, tirado do id: duas tarefas do mesmo dia não\n// colidem.\nconst iso = (d, id) => d.set({ hour: 8, minute: 0, second: 0, millisecond: 0 }).plus({ minutes: (Number(id) * 7) % 540 })\n  .toISO({ suppressMilliseconds: true });\nfunction fone(t) {\n  const s = String(t || '');\n  return s.length >= 12 ? '+' + s.slice(0, 2) + ' (' + s.slice(2, 4) + ') ' + s.slice(4, s.length - 4) + '-' + s.slice(-4) : 'não informado';\n}\nfunction plano(r) {\n  const dd = r.dados || {};\n  const proto = r.protocolo || dd.protocolo_triagem || ('REC-' + r.origem + '-' + r.registro_id);\n  const cliente = r.perfil === 'cliente' && r.pessoa_id;\n  const urg = dd.urgencia_declarada === true;\n  const nomeTriagem = dd.dados && (dd.dados.nome || dd.dados.nome_completo);\n  const nome = String(r.primeiro_nome || nomeTriagem || 'Contato do WhatsApp ' + String(r.telefone || '').slice(-4));\n  let evento = 'ATIVIDADE INTERNA', responsavel = PADRAO, titulo = '', corpo = [], prazo = diaUtil(hoje, !urg);\n  let compromisso = false, nova = 'tarefa_criada', vinculo = {};\n  if (r.origem === 'solicitacao') {\n    evento = 'Enviar/Responder Mensagem'; titulo = 'Pedido do cliente (' + String(dd.tipo || 'outro').replace(/_/g, ' ') + ')';\n    corpo.push('Pedido: ' + (dd.descricao || ''));\n    if (dd.advogado_mencionado) corpo.push('Advogado mencionado: ' + dd.advogado_mencionado);\n    if (dd.solicitante_terceiro) corpo.push('Pedido feito por terceiro: ' + JSON.stringify(dd.solicitante_terceiro));\n    if (dd.pasta_id) { vinculo = { pasta_id: Number(dd.pasta_id) }; responsavel = r.responsavel_pasta || PADRAO; }\n  } else if (r.origem === 'documento') {\n    evento = 'Análise de Documentos'; titulo = 'Documentos recebidos pelo WhatsApp';\n    corpo.push('Arquivos: ' + ((dd.midias || []).length) + '. Descrição do cliente: ' + (dd.descricao || 'não informada') + '.');\n    corpo.push('Os arquivos estão no GED desta tarefa.');\n    if (dd.pasta_id) { vinculo = { pasta_id: Number(dd.pasta_id) }; responsavel = r.responsavel_pasta || PADRAO; }\n  } else if (r.origem === 'triagem') {\n    titulo = cliente ? 'Novo assunto de cliente' : 'Prospecção: novo contato pelo WhatsApp';\n    corpo.push('Área provável: ' + (dd.area_provavel || 'não definida') + (urg ? ' · URGÊNCIA declarada pelo contato' : ''));\n    if (dd.advogado_pedido) corpo.push('Advogado pedido: ' + dd.advogado_pedido);\n    const dados = dd.dados || {};\n    for (const [k, v] of Object.entries(dados)) if (v !== null && v !== '' && typeof v !== 'object') corpo.push(k.replace(/_/g, ' ') + ': ' + String(v).slice(0, 600));\n  } else if (r.origem === 'pre_agendamento') {\n    const ini = DateTime.fromISO(String(dd.inicio)).setZone('America/Sao_Paulo');\n    const quando = ini.toFormat(\"dd/MM/yyyy 'às' HH'h'mm\") + ' (' + (dd.modalidade === 'videoconferencia' ? 'videoconferência' : 'presencial') + (dd.sala ? ', ' + dd.sala : '') + ')';\n    responsavel = String(dd.responsavel || PADRAO);\n    if (r.situacao === 'confirmado') {\n      compromisso = true; nova = 'concluido'; evento = 'Reunião Interna - primeiro atendimento';\n      titulo = 'Primeiro atendimento confirmado: ' + quando; prazo = ini;\n      corpo.push('Atendimento confirmado pelo advogado e avisado ao contato pelo WhatsApp.');\n    } else {\n      nova = 'aguardando_confirmacao'; titulo = 'Confirmar pré-agendamento: ' + quando;\n      prazo = diaUtil(hoje, false) < ini ? diaUtil(hoje, false) : ini;\n      corpo.push('O agente pré-agendou este horário. Confirme ou recuse pelo link (o contato é avisado pelo WhatsApp):');\n      corpo.push(N8N + '/webhook/rec-agendamento?t=' + r.link_token);\n    }\n    corpo.push('Triagem: ' + (dd.protocolo_triagem || '') + ' · Área: ' + (dd.area_provavel || ''));\n  } else if (r.origem === 'transferencia') {\n    const e = (dd.entrada || {});\n    const urgente = e.prioridade === 'urgente';\n    titulo = (urgente ? 'URGENTE · ' : '') + 'Conversa passada para a equipe pelo agente';\n    if (urgente) prazo = diaUtil(hoje, false);\n    corpo.push('Motivo: ' + String(e.motivo || e.resumo || e.razao || JSON.stringify(e)).slice(0, 800));\n  }\n  if (!vinculo.pasta_id && cliente) vinculo = { pessoa_id: Number(r.pessoa_id) };\n  const pessoaCriada = r.pessoa_autojur || r.pessoa_do_contato;\n  let passo = 'tarefa';\n  if (r.origem === 'pre_agendamento' && !['pendente_confirmacao', 'confirmado'].includes(String(dd.situacao)) && r.situacao !== 'confirmado') passo = 'dispensar';\n  else if (r.origem === 'documento' && r.tarefa_autojur) passo = 'ged';\n  else if (teste) vinculo = { pasta_id: PASTA_TESTE };\n  else if (!vinculo.pasta_id && !vinculo.pessoa_id) {\n    if (!pessoaCriada) passo = 'pessoa';\n    else if (r.origem === 'triagem' && TIPO_PROSPECCAO && !r.pasta_autojur) passo = 'pasta';\n    else vinculo = r.pasta_autojur ? { pasta_id: Number(String(r.pasta_autojur).split(':')[0]) } : { pessoa_id: Number(String(pessoaCriada).split(':')[0]) };\n  }\n  const cab = (teste ? '[TESTE do agente de recepção — modo teste, destino real seria ' + responsavel + '] ' : '') +\n    '[Recepção Virtual · WhatsApp] ' + titulo + ' · Protocolo ' + proto;\n  const conversa = (r.conversa || []).map((m) => m.de + ': ' + String(m.texto || '').replace(/\\s+/g, ' ')).join('\\n');\n  const conteudo = [cab, 'Contato: ' + nome + ' · WhatsApp ' + fone(r.telefone) + ' · ' + (cliente ? 'cliente identificado' : 'novo contato'),\n    ...corpo, conversa ? 'Últimas mensagens:\\n' + conversa : ''].filter(Boolean).join('\\n').slice(0, 7900);\n  // Lote próprio por chamada: o AutoJur recusou a 2ª importação no mesmo lote do dia (\"outro registro com as mesmas\n  // informações\").\n  const lote = 'rec-' + r.id + '-' + passo + '-' + hoje.toFormat('yyyyMMddHHmmss');\n  const base = { despacho_id: r.id, origem: r.origem, registro_id: r.registro_id, protocolo: r.protocolo || '', passo, lote,\n    nova_situacao: nova, compromisso, responsavel: teste ? PADRAO : responsavel, tarefa_autojur: r.tarefa_autojur || '',\n    conversa_externa: r.conversa_externa, midias: (dd.midias || []), tentativas: Number(r.tentativas) };\n  if (passo === 'pessoa') {\n    return { ...base, url: 'https://hsadv.autojur.com.br/rest/importador/pessoa', corpo: { tipo: 'FISICA', nome: String(nomeTriagem || nome).slice(0, 150),\n      categoria: 'Cliente', papel_processual: 'CLIENTE', telefone: String(r.telefone || ''), ativo: true,\n      comentario: 'Cadastro criado pelo agente de recepção virtual (WhatsApp), protocolo ' + proto + '.',\n      migracao_id: 'rec-pessoa-' + r.contato_externo } };\n  }\n  if (passo === 'pasta') {\n    return { ...base, url: 'https://hsadv.autojur.com.br/rest/importador/pasta', corpo: { tipo_pasta: TIPO_PROSPECCAO, ativo: true,\n      assunto: ('Prospecção WhatsApp · ' + (dd.area_provavel || '')).slice(0, 200), cliente_principal: String(nomeTriagem || nome).slice(0, 150),\n      responsavel_interno: PADRAO, tag: 'Recepção Virtual', observacao: conteudo.slice(0, 3900), migracao_id: 'rec-pasta-' + r.origem + '-' + r.registro_id } };\n  }\n  const tarefa = { ...vinculo, tipo_evento: 'Providência Interna', evento, responsavel: base.responsavel, situacao: 'NOVA',\n    prazo_final: compromisso ? prazo.toISO({ suppressMilliseconds: true }) : iso(prazo, r.id), tag: 'Recepção Virtual', conteudo,\n    migracao_id: 'rec-' + r.origem + '-' + r.registro_id + (compromisso ? '-c' : '') };\n  if (compromisso) tarefa.local = (r.dados || {}).modalidade === 'videoconferencia' ? 'Videoconferência' : String((r.dados || {}).sala || 'Sala de reuniões');\n  return { ...base, url: 'https://hsadv.autojur.com.br/rest/importador/tarefa', corpo: tarefa };\n}\nreturn $input.all().map((it) => ({ json: plano(it.json) }));\n"
    },
-   "id": "3a87434a-5086-42b7-b99f-0d60490c94db"
+   "id": "1f497bb8-4c23-4082-b4ea-01dcef0965f2"
   },
   {
    "name": "Passo",
@@ -147,7 +147,7 @@
     "numberOutputs": 6,
     "output": "={{ ((i) => (i < 0 ? 5 : i))([\"tarefa\", \"pessoa\", \"pasta\", \"ged\", \"dispensar\"].indexOf($json.passo)) }}"
    },
-   "id": "c458bad6-c612-46a9-9ba1-e5b095d0f6e1"
+   "id": "d9f7f032-ab16-4916-a25e-88eb249b3434"
   },
   {
    "name": "Importar no AutoJur",
@@ -196,7 +196,7 @@
      "name": "AutoJur API - Integracao n8n"
     }
    },
-   "id": "388198ed-15b2-43da-99a3-3897f7ec9d69"
+   "id": "b4910a61-c3a7-4f00-9f2f-49613d0d9b0a"
   },
   {
    "name": "Resultado",
@@ -211,7 +211,7 @@
     "language": "javaScript",
     "jsCode": "// Resposta do importador: { id, uuid }. Repetição do migracao_id volta como recusa e conta como já criado.\nreturn $input.all().map((it, i) => {\n  const p = $('Passo').itemMatching(i).json;\n  const b = it.json || {};\n  const txt = JSON.stringify(b).slice(0, 400);\n  const id = b.id != null ? String(b.id) + (b.uuid ? ':' + b.uuid : '') : '';\n  const repetido = !id && /migra[cç][aã]o|j[aá] (existe|import|cadastr)|duplic/i.test(txt);\n  const ok = !!id || repetido;\n  return { json: { ...p, ok, ref: id || (repetido ? 'existente' : ''), erro: ok ? '' : (b.error ? String(b.error.message || b.error) : txt).slice(0, 300) } };\n});\n"
    },
-   "id": "768df83a-12df-475f-9d4a-7906e4d9374c"
+   "id": "eb496315-8f0a-4b38-94ab-86d4cbf6d34d"
   },
   {
    "name": "Gravar o passo",
@@ -235,7 +235,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "11680b26-b4ec-4d32-bef2-2de278a62202"
+   "id": "4f029ef7-eee1-4b97-b34d-67b23fa1ce8d"
   },
   {
    "name": "Preparar o GED",
@@ -250,7 +250,7 @@
     "language": "javaScript",
     "jsCode": "// Um item por arquivo. Identificador wa:<id da mensagem na Evolution>. Arquivo de ensaio (id ENSAIO…) vira um PDF\n// fictício de uma página, como no REC · Teste · Escrita no AutoJur.\nconst out = [];\nfor (const it of $input.all()) {\n  const p = it.json;\n  const uuid = String(p.tarefa_autojur || '').split(':')[1] || '';\n  for (const m of p.midias || []) {\n    const chave = String(m.midia || '').replace(/^wa:/, '');\n    out.push({ json: { despacho_id: p.despacho_id, doc_id: m.id, chave, ensaio: /^ENSAIO/.test(chave), registro: uuid,\n      id_migracao: 'rec-ged-' + m.id, conversa_externa: p.conversa_externa } });\n  }\n}\nreturn out;\n"
    },
-   "id": "3706dd48-f18c-4074-a96c-91a3010617f5"
+   "id": "9d50e885-15c8-4953-974a-3a98a8606e0f"
   },
   {
    "name": "Baixar da Evolution",
@@ -290,7 +290,7 @@
      "name": "Evolution API - HSADV"
     }
    },
-   "id": "e9883d39-d96f-4e0b-b969-919d1ed13e5b"
+   "id": "d18d9cba-432f-423f-9d19-a4553a8011dc"
   },
   {
    "name": "Arquivo",
@@ -305,7 +305,7 @@
     "language": "javaScript",
     "jsCode": "// Monta o arquivo binário a partir do base64 da Evolution (ou do PDF fictício do ensaio).\nfunction pdfFicticio(lote) {\n  const linhas = ['TESTE DO AGENTE DE RECEPCAO', 'Arquivo ficticio enviado pelo ensaio do canal WhatsApp.', 'Pode ser excluido. ' + lote];\n  const texto = 'BT /F1 13 Tf 72 770 Td ' + linhas.map((l, i) => (i ? '0 -20 Td ' : '') + '(' + l + ') Tj').join(' ') + ' ET';\n  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',\n    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',\n    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', '<< /Length ' + texto.length + ' >>\\nstream\\n' + texto + '\\nendstream'];\n  let pdf = '%PDF-1.4\\n'; const offs = [];\n  objs.forEach((o, i) => { offs.push(pdf.length); pdf += (i + 1) + ' 0 obj\\n' + o + '\\nendobj\\n'; });\n  const xref = pdf.length;\n  pdf += 'xref\\n0 ' + (objs.length + 1) + '\\n0000000000 65535 f \\n' + offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \\n').join('');\n  pdf += 'trailer\\n<< /Size ' + (objs.length + 1) + ' /Root 1 0 R >>\\nstartxref\\n' + xref + '\\n%%EOF\\n';\n  return Buffer.from(pdf, 'latin1').toString('base64');\n}\nconst EXT = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3',\n  'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',\n  'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx' };\nreturn $input.all().map((it, i) => {\n  const p = $('Preparar o GED').itemMatching(i).json;\n  const r = it.json || {};\n  let b64 = r.base64 || null, mime = String(r.mimetype || 'application/octet-stream').split(';')[0], nome = r.fileName || null;\n  if (p.ensaio) { b64 = pdfFicticio(p.id_migracao); mime = 'application/pdf'; nome = 'ensaio-' + p.doc_id + '.pdf'; }\n  if (!b64) return { json: { ...p, sem_arquivo: true, erro: String((r.response && JSON.stringify(r.response.message)) || r.error || 'arquivo não encontrado na Evolution').slice(0, 200) } };\n  nome = nome || ('whatsapp-' + p.doc_id + '.' + (EXT[mime] || 'bin'));\n  return { json: { ...p, nome_arquivo: nome }, binary: { data: { data: b64, mimeType: mime, fileName: nome } } };\n});\n"
    },
-   "id": "fb142497-c539-4b34-8004-044ccf23283a"
+   "id": "47f8649b-f956-4653-971b-1a2d79189a1b"
   },
   {
    "name": "Enviar ao GED",
@@ -368,7 +368,7 @@
      "name": "AutoJur API - Integracao n8n"
     }
    },
-   "id": "57f63584-0975-4be8-8831-ff9d7627259f"
+   "id": "95308824-e97a-4b15-917c-7feb3ddcfa4b"
   },
   {
    "name": "Resultado do GED",
@@ -383,7 +383,7 @@
     "language": "javaScript",
     "jsCode": "// Junta o resultado por despacho: só conta como enviado quando todos os arquivos voltaram com uuid do GED.\nconst por = {};\n$input.all().forEach((it, i) => {\n  const p = $('Arquivo').itemMatching(i).json;\n  const b = it.json || {};\n  const uuid = b.uuid ? String(b.uuid) : '';\n  const k = String(p.despacho_id);\n  por[k] = por[k] || { despacho_id: p.despacho_id, ok: true, ged: [], erro: '', docs_ok: [] };\n  if (uuid && !p.sem_arquivo) { por[k].ged.push(uuid); por[k].docs_ok.push({ id: p.doc_id, ged: uuid }); }\n  else { por[k].ok = false; por[k].erro = (p.erro || JSON.stringify(b).slice(0, 200)); }\n});\nreturn [{ json: { resultados: Object.values(por).map((x) => ({ ...x, ged: x.ged.join(',') })) } }];\n"
    },
-   "id": "6c3aea9c-e5c5-4a32-b0b5-c3e930d11c57"
+   "id": "be75877d-e3ed-4067-94bb-042d4dd62fac"
   },
   {
    "name": "Gravar o GED",
@@ -407,7 +407,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "f68577b8-d5ff-4c4f-a909-f0f4018fffa7"
+   "id": "d0852e96-bc75-4818-a843-8f7169627b6c"
   },
   {
    "name": "Dispensar",
@@ -431,7 +431,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "4c6c130a-bdd3-4ec8-a0d7-45ad501db606"
+   "id": "2edc3c76-4371-41c2-9f22-4a203589d7a0"
   }
  ],
  "connections": {

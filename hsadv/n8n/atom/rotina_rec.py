@@ -29,8 +29,10 @@ select s.id as sessao_id, s.contato_externo,
    and (s.encerrada_em is not null
         or coalesce(s.ultima_mensagem_em, s.atualizada_em) < now() - make_interval(hours => $1::int))
    and not exists (select 1 from atom_rec.memoria_sessao x where x.sessao_id = s.id)
- order by s.id
- limit 5;"""
+   -- Ensaio do T12 (webhook): só conversas teste-wa-, sem esperar a inatividade, no máximo 2.
+   and ($2::boolean = false or s.conversa_externa like 'teste-wa-%')
+ order by case when $2::boolean then -s.id else s.id end
+ limit case when $2::boolean then 2 else 5 end;"""
 
 INSTRUCOES = (
     'Você resume conversas de WhatsApp entre um escritório de advocacia e quem escreveu a ele, para a memória do '
@@ -115,7 +117,7 @@ select coalesce((select valor = 'true'::jsonb from atom_rec.config where chave =
     w.no('Há o que resumir?', 'n8n-nodes-base.if', 2.2, se('$json.ligado === true && $json.ha_sessoes === true'))
     w.no('Especificação', 'n8n-nodes-base.executeWorkflow', 1.2, chamar(ESPECIFICACAO))
     w.no('Pegar as sessões', 'n8n-nodes-base.postgres', 2.6,
-         sql(PEGAR_SESSOES, "[ Number($json.parametros.inatividade_horas) || 8 ]"), cred=CRED_PG)
+         sql(PEGAR_SESSOES, "[ $('Teste').isExecuted ? 0 : (Number($json.parametros.inatividade_horas) || 8), $('Teste').isExecuted ]"), cred=CRED_PG)
     w.no('Montar o resumo', 'n8n-nodes-base.code', 2,
          code(MONTAR_RESUMO.replace('__INSTRUCOES__', json.dumps(INSTRUCOES, ensure_ascii=False))))
     w.no('Chamar o modelo?', 'n8n-nodes-base.if', 2.2, se('$json.chamar === true'))
@@ -135,6 +137,10 @@ const linhas = $input.all().map((i) => ({ sessao_id: i.json.sessao_id, contato_e
 return linhas.length ? [{ json: { linhas } }] : [];"""), pos=[xr + 960, 0])
     w.no('Gravar', 'n8n-nodes-base.postgres', 2.6, sql(GRAVAR_RESUMO, "[ JSON.stringify($json.linhas) ]"), cred=CRED_PG,
          pos=[xr + 1200, 0])
+    w.no('Teste', 'n8n-nodes-base.webhook', 2, {'httpMethod': 'POST', 'path': 'atom-rec-memoria-teste', 'authentication': 'headerAuth',
+                                                'responseMode': 'lastNode', 'options': {}}, cred=CRED_AUD,
+         pos=[240, 250], webhookId='d4e5f607-1829-4a3b-8cde-f01234567890')
+    w.liga('Teste', 'Especificação')
     w.cadeia('A cada 15 minutos', 'Ligado?', 'Há o que resumir?')
     w.liga('Há o que resumir?', 'Especificação', 0)
     w.cadeia('Especificação', 'Pegar as sessões', 'Montar o resumo', 'Chamar o modelo?')
@@ -292,6 +298,7 @@ e as (
 )
 select jsonb_build_object('teste', true, 'envios', (select count(*) from e), 'resumos', (select count(*) from m),
        'eventos', (select count(*) from v), 'contatos', (select count(*) from c),
+       -- Lê a foto de antes do update desta mesma consulta: vale para a segunda passada.
        'restam_envios_com_texto', (select count(*) from atom_rec.envio where (sessao_id in (select id from t)
                                      or contato_externo in (select contato_externo from ct)) and conteudo is not null)) as r;"""
 
@@ -315,4 +322,97 @@ def guarda(ids):
     return w.json(ajustes(ids, 120))
 
 
-GERADORES = [('memoria', memoria), ('resumo_diario', resumo_diario), ('guarda', guarda)]
+
+# ======================================================================================================================
+# Cadência: retomada e lembrete (itens 21 e 22). Nascem desligados (retomada_ligada, lembrete_ligado em atom_rec.config)
+# até o aval do Dr. Fábio. Só números liberados, só em horário comercial, uma vez por conversa ou por atendimento.
+# ======================================================================================================================
+CANDIDATOS = """
+with cfg as (select jsonb_object_agg(chave, valor) as c from atom_rec.config),
+agora as (select now() at time zone 'America/Sao_Paulo' as l),
+lib as (select telefone from atom_rec.numero_liberado where ativo),
+ret as (
+  -- Retomada: conversa que a pessoa começou, sem triagem nem passagem à equipe, em que a última fala é do agente e a
+  -- pessoa sumiu há mais de 4 h (e menos de 20 h). Uma única vez por conversa.
+  select 'retomada' as tipo, s.id as sessao_id, s.contato_externo, s.conversa_externa, c.telefone, null::timestamptz as inicio,
+         null::text as modalidade
+    from recepcao.sessao s join atom_rec.contato c on c.contato_externo = s.contato_externo
+   where ((select (c ->> 'retomada_ligada')::boolean from cfg) is true or $1::boolean)
+     and s.conversa_externa like 'wa-%' and s.encerrada_em is null and not s.atribuida_a_humano and not s.verificacao_bloqueada
+     and not exists (select 1 from recepcao.triagem t where t.sessao_id = s.id)
+     and not exists (select 1 from recepcao.turno t where t.sessao_id = s.id and t.resultado = 'transferido')
+     and (select m.direcao from recepcao.mensagem m where m.sessao_id = s.id order by m.id desc limit 1) = 'enviada'
+     and (select min(m.id) from recepcao.mensagem m where m.sessao_id = s.id and m.direcao = 'recebida')
+         < (select min(m.id) from recepcao.mensagem m where m.sessao_id = s.id and m.direcao = 'enviada')
+     and (select max(m.criada_em) from recepcao.mensagem m where m.sessao_id = s.id and m.direcao = 'recebida')
+         between now() - interval '20 hours' and now() - interval '4 hours'
+     and not exists (select 1 from atom_rec.envio e where e.sessao_id = s.id and e.tipo = 'retomada')
+), lem as (
+  -- Lembrete: atendimento confirmado que começa amanhã (horário de Brasília); só no ciclo das 18 h. Uma vez por atendimento.
+  select 'lembrete' as tipo, s.id as sessao_id, s.contato_externo, s.conversa_externa, c.telefone, p.inicio, p.modalidade
+    from recepcao.pre_agendamento p join recepcao.sessao s on s.id = p.sessao_id
+    join atom_rec.contato c on c.contato_externo = s.contato_externo
+   where ((select (c ->> 'lembrete_ligado')::boolean from cfg) is true or $1::boolean)
+     and s.conversa_externa like 'wa-%' and p.situacao = 'confirmado'
+     and (p.inicio at time zone 'America/Sao_Paulo')::date = (select l from agora)::date + 1
+     and (extract(hour from (select l from agora)) = 18 or $1::boolean)
+     and not exists (select 1 from atom_rec.envio e where e.sessao_id = s.id and e.tipo = 'lembrete'
+                        and e.criado_em > now() - interval '30 hours')
+)
+select x.*, (select c ->> 'instancia_evolution' from cfg) as instancia
+  from (select * from ret union all select * from lem) x
+ where ((select (c ->> 'somente_liberados')::boolean from cfg) is false or x.telefone in (select telefone from lib))
+   and (select (c ->> 'agente_ligado')::boolean from cfg) is not false
+   and extract(isodow from (select l from agora)) < 6 and extract(hour from (select l from agora)) between 8 and 18;"""
+
+
+MENSAGENS_CADENCIA = r"""
+// Textos provisórios, até o Dr. Fábio aprovar os dele (doc 09, item 8).
+const ensaio = $('Pedido').first().json.ensaio === true;
+const msgs = $input.all().map((i) => i.json).filter((x) => x.telefone).map((x) => {
+  let texto;
+  if (x.tipo === 'retomada') texto = 'Olá! Ficou alguma dúvida? Se quiser continuar o seu atendimento, é só responder por aqui.';
+  else {
+    const ini = DateTime.fromISO(String(x.inicio)).setZone('America/Sao_Paulo');
+    const onde = x.modalidade === 'videoconferencia' ? 'por videoconferência' : 'na sede do escritório Hostins Schramm';
+    texto = 'Olá! Lembrando do seu atendimento amanhã, às ' + ini.toFormat("HH'h'mm") + ', ' + onde + '. Se não puder comparecer, avise por aqui.';
+  }
+  return { telefone: x.telefone, texto, tipo: x.tipo, contato_externo: x.contato_externo, sessao_id: x.sessao_id };
+});
+const instancia = ($input.first() && $input.first().json.instancia) || 'Hostins Schramm';
+return [{ json: { ensaio, mensagens: ensaio ? [] : msgs, candidatos: msgs.map((m) => m.tipo),
+  instancia, partes_maximas: 1 } }];"""
+
+
+def cadencia(ids):
+    w = WF('ATOM · REC · Cadência', '## ATOM · REC · Cadência\n\nDe hora em hora, em dia útil das 8h às 18h: retomada única '
+           'em conversa que a pessoa começou e abandonou no meio (4 a 20 h sem resposta, sem triagem nem passagem à '
+           'equipe) e lembrete às 18h da véspera de atendimento confirmado. Os dois nascem DESLIGADOS (retomada_ligada, '
+           'lembrete_ligado em atom_rec.config) até o aval do Dr. Fábio. Só números liberados. Conferência sem enviar: '
+           'GET /webhook/atom-rec-cadencia (segredo da auditoria) devolve só a contagem. Gerado por hsadv/n8n/atom/montar_rec.py.')
+    w.no('De hora em hora', 'n8n-nodes-base.scheduleTrigger', 1.2,
+         {'rule': {'interval': [{'field': 'cronExpression', 'expression': '5 8-18 * * 1-5'}]}})
+    w.no('Pedido', 'n8n-nodes-base.code', 2, code("return [{ json: { ensaio: false } }];"))
+    w.no('Candidatos', 'n8n-nodes-base.postgres', 2.6, sql(CANDIDATOS, "[ $('Pedido').first().json.ensaio === true ]"),
+         cred=CRED_PG, alwaysOutputData=True)
+    w.no('Mensagens', 'n8n-nodes-base.code', 2, code(MENSAGENS_CADENCIA))
+    w.no('Enviar?', 'n8n-nodes-base.if', 2.2, se('$json.mensagens.length > 0'))
+    w.no('Envio', 'n8n-nodes-base.executeWorkflow', 1.2, chamar(ids.get('envio', 'pendente')))
+    w.no('Conferência', 'n8n-nodes-base.webhook', 2, {'httpMethod': 'GET', 'path': 'atom-rec-cadencia', 'authentication': 'headerAuth',
+                                                       'responseMode': 'lastNode', 'options': {}}, cred=CRED_AUD,
+         pos=[0, 200], webhookId='c3d4e5f6-7081-4920-9bcd-ef0123456789')
+    w.no('Ensaio', 'n8n-nodes-base.code', 2, code("return [{ json: { ensaio: true } }];"), pos=[240, 200])
+    w.no('Candidatos (conferência)', 'n8n-nodes-base.postgres', 2.6, sql(CANDIDATOS, "[ true ]"), cred=CRED_PG,
+         pos=[480, 200], alwaysOutputData=True)
+    w.no('Contagem', 'n8n-nodes-base.code', 2, code("""
+const c = $input.all().map((i) => i.json).filter((x) => x.tipo);
+return [{ json: { retomada: c.filter((x) => x.tipo === 'retomada').length, lembrete: c.filter((x) => x.tipo === 'lembrete').length,
+  observacao: 'conferência sem enviar; ignora os interruptores e a hora das 18h, respeita a lista de liberados e o horário comercial' } }];"""),
+         pos=[720, 200])
+    w.cadeia('De hora em hora', 'Pedido', 'Candidatos', 'Mensagens', 'Enviar?')
+    w.liga('Enviar?', 'Envio', 0)
+    w.cadeia('Conferência', 'Ensaio', 'Candidatos (conferência)', 'Contagem')
+    return w.json(ajustes(ids, 120))
+
+
+GERADORES = [('memoria', memoria), ('resumo_diario', resumo_diario), ('guarda', guarda), ('cadencia', cadencia)]

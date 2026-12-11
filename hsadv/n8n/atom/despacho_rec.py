@@ -3,7 +3,7 @@ from montar_rec import WF, code, sql, se, chamar, rotas, ajustes, CRED_PG, CRED_
 
 AUTOJUR = 'https://hsadv.autojur.com.br/rest'
 # Registros anteriores à ligação do despacho (os das baterias de ensaio de 11/12) não vão ao AutoJur.
-DESDE = '2026-12-11 18:40:00+00'
+DESDE = '2026-12-11 18:34:00+00'
 CRED_AJ = {'httpCustomAuth': {'id': 'AJ3BFqnOEHKA1Qhi', 'name': 'AutoJur API - Integracao n8n'}}
 
 ENFILEIRAR = """
@@ -27,7 +27,7 @@ conv as (
    where p.sessao_id in (select id from conv) and p.situacao = 'pendente_confirmacao' and p.criada_em >= timestamptz '""" + DESDE + """'
   union all
   select 'transferencia', f.id, t.sessao_id, null from recepcao.ferramenta_chamada f join recepcao.turno t on t.id = f.turno_id
-   where t.sessao_id in (select id from conv) and f.nome = 'transferir_para_humano' and f.sucesso
+   where t.sessao_id in (select id from conv) and f.nome = 'transferir_para_humano' and f.sucesso and not t.ferramentas_simuladas
      and f.criada_em > greatest(now() - interval '7 days', timestamptz '""" + DESDE + """')
   on conflict (origem, registro_id) do nothing
   returning origem
@@ -87,7 +87,11 @@ function diaUtil(d, pular) {
   for (let i = 0; i < 20; i++) { if (x.weekday < 6 && !FERIADOS.has(x.toISODate())) return x; x = x.plus({ days: 1 }); }
   return x;
 }
-const iso = (d) => d.toFormat("yyyy-MM-dd'T'00:00:00ZZ");
+// O AutoJur recusa tarefa com a mesma pasta, evento, responsável e prazo ("outro registro com as mesmas informações").
+// Cada despacho ganha um horário próprio no dia do prazo, a partir das 8h, tirado do id: duas tarefas do mesmo dia não
+// colidem.
+const iso = (d, id) => d.set({ hour: 8, minute: 0, second: 0, millisecond: 0 }).plus({ minutes: (Number(id) * 7) % 540 })
+  .toISO({ suppressMilliseconds: true });
 function fone(t) {
   const s = String(t || '');
   return s.length >= 12 ? '+' + s.slice(0, 2) + ' (' + s.slice(2, 4) + ') ' + s.slice(4, s.length - 4) + '-' + s.slice(-4) : 'não informado';
@@ -156,7 +160,9 @@ function plano(r) {
   const conversa = (r.conversa || []).map((m) => m.de + ': ' + String(m.texto || '').replace(/\s+/g, ' ')).join('\n');
   const conteudo = [cab, 'Contato: ' + nome + ' · WhatsApp ' + fone(r.telefone) + ' · ' + (cliente ? 'cliente identificado' : 'novo contato'),
     ...corpo, conversa ? 'Últimas mensagens:\n' + conversa : ''].filter(Boolean).join('\n').slice(0, 7900);
-  const lote = 'recwa' + hoje.toFormat('yyyyMMdd');
+  // Lote próprio por chamada: o AutoJur recusou a 2ª importação no mesmo lote do dia ("outro registro com as mesmas
+  // informações").
+  const lote = 'rec-' + r.id + '-' + passo + '-' + hoje.toFormat('yyyyMMddHHmmss');
   const base = { despacho_id: r.id, origem: r.origem, registro_id: r.registro_id, protocolo: r.protocolo || '', passo, lote,
     nova_situacao: nova, compromisso, responsavel: teste ? PADRAO : responsavel, tarefa_autojur: r.tarefa_autojur || '',
     conversa_externa: r.conversa_externa, midias: (dd.midias || []), tentativas: Number(r.tentativas) };
@@ -172,7 +178,7 @@ function plano(r) {
       responsavel_interno: PADRAO, tag: 'Recepção Virtual', observacao: conteudo.slice(0, 3900), migracao_id: 'rec-pasta-' + r.origem + '-' + r.registro_id } };
   }
   const tarefa = { ...vinculo, tipo_evento: 'Providência Interna', evento, responsavel: base.responsavel, situacao: 'NOVA',
-    prazo_final: compromisso ? prazo.toISO({ suppressMilliseconds: true }) : iso(prazo), tag: 'Recepção Virtual', conteudo,
+    prazo_final: compromisso ? prazo.toISO({ suppressMilliseconds: true }) : iso(prazo, r.id), tag: 'Recepção Virtual', conteudo,
     migracao_id: 'rec-' + r.origem + '-' + r.registro_id + (compromisso ? '-c' : '') };
   if (compromisso) tarefa.local = (r.dados || {}).modalidade === 'videoconferencia' ? 'Videoconferência' : String((r.dados || {}).sala || 'Sala de reuniões');
   return { ...base, url: '""" + AUTOJUR + r"""/importador/tarefa', corpo: tarefa };
@@ -401,7 +407,7 @@ def agendamento(ids):
          webhookId='f7a5b6c8-0e1f-4a2b-9c43-5e6f70819203')
     xr = w.x
     w.no('Ler', 'n8n-nodes-base.postgres', 2.6, sql("""
-select count(*) > 0 as encontrado, max(p.inicio::text) as inicio, max(p.modalidade) as modalidade, max(p.responsavel) as responsavel,
+select count(*) > 0 as encontrado, max(to_jsonb(p.inicio) #>> '{}') as inicio, max(p.modalidade) as modalidade, max(p.responsavel) as responsavel,
        max(t.protocolo) as protocolo, $1 as token
   from atom_rec.despacho d
   join recepcao.pre_agendamento p on p.id = d.registro_id
@@ -429,7 +435,7 @@ with d as (
     from p where x.link_token = $1
   returning x.id
 )
-select (select count(*) from u) > 0 as feito, $2 as acao, p.inicio::text as inicio, p.modalidade, p.responsavel, s.conversa_externa,
+select (select count(*) from u) > 0 as feito, $2 as acao, to_jsonb(p.inicio) #>> '{}' as inicio, p.modalidade, p.responsavel, s.conversa_externa,
        s.contato_externo, s.id as sessao_id, c.telefone,
        (select valor #>> '{}' from atom_rec.config where chave = 'numero_alertas') as numero_alertas,
        (select valor #>> '{}' from atom_rec.config where chave = 'instancia_evolution') as instancia

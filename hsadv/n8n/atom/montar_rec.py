@@ -701,6 +701,8 @@ select jsonb_build_object(
                'pessoa', d.pessoa_autojur, 'pasta', d.pasta_autojur,
                'link', case when x.conversa_externa like 'teste-%' then d.link_token end) order by d.id), '[]'::jsonb)
                from atom_rec.despacho d join s x on x.id = d.sessao_id),
+  -- Ficha de memória só de contato fictício (DDD 00), para o teste T12.
+  'ficha', case when $1 like '5500%' then atom_rec.ficha_contato((select contato_externo from c)) end,
   'eventos_sem_contato_10min', (select coalesce(jsonb_object_agg(tipo, n), '{}'::jsonb) from (
                select tipo, count(*) n from atom_rec.evento where contato_externo is null
                   and criado_em > now() - interval '10 minutes' group by tipo) x)

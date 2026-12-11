@@ -16,7 +16,7 @@
     "width": 520,
     "color": 5
    },
-   "id": "71d26df1-42f6-448d-9a1d-83f8571d5c13"
+   "id": "f737e44c-4370-4f2f-92ec-ccd6e2d2f9d0"
   },
   {
    "name": "Pedido",
@@ -40,7 +40,7 @@
      "name": "ATOM · REC · Auditoria · Token"
     }
    },
-   "id": "dc9b1263-5657-498b-bd85-0e70601a4400"
+   "id": "2c6534ae-65ac-422b-88d0-6d8070acd6d5"
   },
   {
    "name": "Consulta",
@@ -55,7 +55,7 @@
     "numberOutputs": 5,
     "output": "={{ ((i) => (i < 0 ? 4 : i))([\"geral\", \"contato\", \"estrutura\", \"despacho\"].indexOf($json.query.consulta)) }}"
    },
-   "id": "9449d20b-e265-43c8-845f-795cb9bf8f12"
+   "id": "b3586f76-a395-4644-8302-4373cbb40e84"
   },
   {
    "name": "Geral",
@@ -78,7 +78,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "4fcb91d8-0e98-4794-a630-03bf9a2f20f0"
+   "id": "b279a382-a224-4dba-a85b-7b8063d908ce"
   },
   {
    "name": "Contato",
@@ -90,7 +90,7 @@
    ],
    "parameters": {
     "operation": "executeQuery",
-    "query": "with c as (select contato_externo from atom_rec.contato where telefone = $1),\ns as (select * from recepcao.sessao where contato_externo = (select contato_externo from c))\nselect jsonb_build_object(\n  'contato', (select contato_externo from c),\n  'sessoes', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'conversa', left(conversa_externa, 9),\n               'humano', atribuida_a_humano, 'encerrada', encerrada_em is not null) order by id), '[]'::jsonb) from s),\n  'recebidas', (select count(*) from recepcao.mensagem where sessao_id in (select id from s) and direcao = 'recebida'),\n  'recebidas_pendentes', (select count(*) from recepcao.mensagem where sessao_id in (select id from s)\n                            and direcao = 'recebida' and processada_em is null),\n  'recebidas_midia', (select count(*) from recepcao.mensagem where sessao_id in (select id from s) and midia_externa is not null),\n  'enviadas_agente', (select count(*) from recepcao.mensagem where sessao_id in (select id from s) and direcao = 'enviada'),\n  'turnos', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'resultado', t.resultado, 'simuladas', t.ferramentas_simuladas,\n               'custo', t.custo_estimado_brl) order by t.id), '[]'::jsonb) from recepcao.turno t where t.sessao_id in (select id from s)),\n  'envios', (select coalesce(jsonb_agg(jsonb_build_object('tipo', tipo, 'parte', parte, 'situacao', situacao,\n               'texto', left(conteudo, 60)) order by id), '[]'::jsonb)\n               from atom_rec.envio where contato_externo = (select contato_externo from c)),\n  'eventos', (select coalesce(jsonb_agg(jsonb_build_object('tipo', tipo, 'detalhe', detalhe) order by id), '[]'::jsonb)\n               from atom_rec.evento where contato_externo = (select contato_externo from c)),\n  'alertas_10min', (select count(*) from atom_rec.envio where contato_externo = 'interno' and criado_em > now() - interval '10 minutes'),\n  'ferramentas', (select coalesce(jsonb_agg(jsonb_build_object('nome', f.nome, 'sucesso', f.sucesso) order by f.id), '[]'::jsonb)\n               from recepcao.ferramenta_chamada f join recepcao.turno t on t.id = f.turno_id where t.sessao_id in (select id from s)),\n  'registros', jsonb_build_object(\n               'triagem', (select count(*) from recepcao.triagem where sessao_id in (select id from s)),\n               'documento', (select coalesce(jsonb_agg(situacao), '[]'::jsonb) from recepcao.documento where sessao_id in (select id from s)),\n               'pre_agendamento', (select coalesce(jsonb_agg(situacao), '[]'::jsonb) from recepcao.pre_agendamento where sessao_id in (select id from s)),\n               'solicitacao', (select coalesce(jsonb_agg(situacao), '[]'::jsonb) from recepcao.solicitacao where sessao_id in (select id from s))),\n  'despachos', (select coalesce(jsonb_agg(jsonb_build_object('origem', d.origem, 'situacao', d.situacao, 'tentativas', d.tentativas,\n               'erro', left(d.erro, 160), 'tarefa', d.tarefa_autojur, 'ged', d.ged_autojur, 'compromisso', d.compromisso_autojur,\n               'pessoa', d.pessoa_autojur, 'pasta', d.pasta_autojur,\n               'link', case when x.conversa_externa like 'teste-%' then d.link_token end) order by d.id), '[]'::jsonb)\n               from atom_rec.despacho d join s x on x.id = d.sessao_id),\n  'eventos_sem_contato_10min', (select coalesce(jsonb_object_agg(tipo, n), '{}'::jsonb) from (\n               select tipo, count(*) n from atom_rec.evento where contato_externo is null\n                  and criado_em > now() - interval '10 minutes' group by tipo) x)\n) as r;",
+    "query": "with c as (select contato_externo from atom_rec.contato where telefone = $1),\ns as (select * from recepcao.sessao where contato_externo = (select contato_externo from c))\nselect jsonb_build_object(\n  'contato', (select contato_externo from c),\n  'sessoes', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'conversa', left(conversa_externa, 9),\n               'humano', atribuida_a_humano, 'encerrada', encerrada_em is not null) order by id), '[]'::jsonb) from s),\n  'recebidas', (select count(*) from recepcao.mensagem where sessao_id in (select id from s) and direcao = 'recebida'),\n  'recebidas_pendentes', (select count(*) from recepcao.mensagem where sessao_id in (select id from s)\n                            and direcao = 'recebida' and processada_em is null),\n  'recebidas_midia', (select count(*) from recepcao.mensagem where sessao_id in (select id from s) and midia_externa is not null),\n  'enviadas_agente', (select count(*) from recepcao.mensagem where sessao_id in (select id from s) and direcao = 'enviada'),\n  'turnos', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'resultado', t.resultado, 'simuladas', t.ferramentas_simuladas,\n               'custo', t.custo_estimado_brl) order by t.id), '[]'::jsonb) from recepcao.turno t where t.sessao_id in (select id from s)),\n  'envios', (select coalesce(jsonb_agg(jsonb_build_object('tipo', tipo, 'parte', parte, 'situacao', situacao,\n               'texto', left(conteudo, 60)) order by id), '[]'::jsonb)\n               from atom_rec.envio where contato_externo = (select contato_externo from c)),\n  'eventos', (select coalesce(jsonb_agg(jsonb_build_object('tipo', tipo, 'detalhe', detalhe) order by id), '[]'::jsonb)\n               from atom_rec.evento where contato_externo = (select contato_externo from c)),\n  'alertas_10min', (select count(*) from atom_rec.envio where contato_externo = 'interno' and criado_em > now() - interval '10 minutes'),\n  'ferramentas', (select coalesce(jsonb_agg(jsonb_build_object('nome', f.nome, 'sucesso', f.sucesso) order by f.id), '[]'::jsonb)\n               from recepcao.ferramenta_chamada f join recepcao.turno t on t.id = f.turno_id where t.sessao_id in (select id from s)),\n  'registros', jsonb_build_object(\n               'triagem', (select count(*) from recepcao.triagem where sessao_id in (select id from s)),\n               'documento', (select coalesce(jsonb_agg(situacao), '[]'::jsonb) from recepcao.documento where sessao_id in (select id from s)),\n               'pre_agendamento', (select coalesce(jsonb_agg(situacao), '[]'::jsonb) from recepcao.pre_agendamento where sessao_id in (select id from s)),\n               'solicitacao', (select coalesce(jsonb_agg(situacao), '[]'::jsonb) from recepcao.solicitacao where sessao_id in (select id from s))),\n  'despachos', (select coalesce(jsonb_agg(jsonb_build_object('origem', d.origem, 'situacao', d.situacao, 'tentativas', d.tentativas,\n               'erro', left(d.erro, 160), 'tarefa', d.tarefa_autojur, 'ged', d.ged_autojur, 'compromisso', d.compromisso_autojur,\n               'pessoa', d.pessoa_autojur, 'pasta', d.pasta_autojur,\n               'link', case when x.conversa_externa like 'teste-%' then d.link_token end) order by d.id), '[]'::jsonb)\n               from atom_rec.despacho d join s x on x.id = d.sessao_id),\n  -- Ficha de memória só de contato fictício (DDD 00), para o teste T12.\n  'ficha', case when $1 like '5500%' then atom_rec.ficha_contato((select contato_externo from c)) end,\n  'eventos_sem_contato_10min', (select coalesce(jsonb_object_agg(tipo, n), '{}'::jsonb) from (\n               select tipo, count(*) n from atom_rec.evento where contato_externo is null\n                  and criado_em > now() - interval '10 minutes' group by tipo) x)\n) as r;",
     "options": {
      "connectionTimeout": 20,
      "queryReplacement": "={{ [ String($json.query.telefone || '').replace(/\\D/g, '') ] }}"
@@ -102,7 +102,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "3d773568-a190-4456-a5ce-2e8019252c6c"
+   "id": "f58b416c-167a-4385-86f1-ef35a08f0c6e"
   },
   {
    "name": "Estrutura",
@@ -125,7 +125,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "cde3f370-31ed-4dd8-bf3c-88aa8e1e58f2"
+   "id": "ee5e270a-edb5-4724-88dc-9f38f80cd08e"
   },
   {
    "name": "Despachos",
@@ -148,7 +148,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "0443cfe2-552b-400d-aa19-935867c98678"
+   "id": "c7710d5c-b19a-4194-8052-4edc59e11965"
   }
  ],
  "connections": {

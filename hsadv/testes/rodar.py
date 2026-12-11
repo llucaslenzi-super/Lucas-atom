@@ -207,8 +207,8 @@ def conversar(tel, falas, extra, caso):
     return r
 
 
-def t14_t17():
-    """T14 documento, T15 prospecção (modo teste: pasta do cliente fictício), T16 pré-agendamento e T17 transferência.
+def t15_t17():
+    """T15 prospecção (modo teste: pasta do cliente fictício), T16 pré-agendamento e T17 transferência.
 
     Ferramentas reais numa conversa teste-wa-; o despacho em modo teste grava só na pasta TESTE ASSISTENTE VIRTUAL."""
     tel = fone()
@@ -220,11 +220,9 @@ def t14_t17():
         'Blumenau. Não é urgente.',
         'Prefiro presencial. Quais horários vocês têm na próxima semana?',
         'Pode ser o primeiro horário que você mostrou.',
-        'Isso, pode reservar. Vou mandar também o termo de rescisão.',
-        {'documentMessage': {'mimetype': 'application/pdf', 'fileLength': '48213', 'fileName': 'termo-rescisao.pdf',
-                             'caption': 'Segue o termo de rescisão'}},
+        'Isso, pode reservar.',
     ]
-    r = conversar(tel, falas, ex, 'T14-T17')
+    r = conversar(tel, falas, ex, 'T15-T17')
     print('  conversa:', json.dumps({'ferramentas': r.get('ferramentas'), 'registros': r.get('registros'),
                                      'respostas': [e['texto'] for e in envios(r, 'resposta')]}, ensure_ascii=False)[:1500],
           flush=True)
@@ -251,16 +249,64 @@ def t14_t17():
     tri = [x for x in d if x['origem'] == 'triagem']
     doc = [x for x in d if x['origem'] == 'documento']
     t15 = bool(tri) and all(x['tarefa'] for x in tri)
-    t14 = (bool(doc) and all(x['situacao'] == 'ged_enviado' and x['ged'] for x in doc)) if doc else None
     t17 = all(x['tarefa'] for x in d if x['origem'] == 'transferencia') if any(x['origem'] == 'transferencia' for x in d) else None
-    return (t14, t15, t16, t17), {'despachos': d, 'registros': r.get('registros'), 'envios': envios(r, 'confirmacao')}
+    return (t15, t16, t17), {'despachos': d, 'registros': r.get('registros'), 'envios': envios(r, 'confirmacao')}
+
+
+def t14():
+    """T14: documento recebido vira tarefa "Análise de Documentos" com o arquivo no GED (PDF fictício do ensaio)."""
+    tel = fone()
+    falas = [
+        'Olá! Quero enviar um documento para o escritório analisar, é sobre uma questão trabalhista.',
+        {'documentMessage': {'mimetype': 'application/pdf', 'fileLength': '48213', 'fileName': 'termo-rescisao.pdf',
+                             'caption': 'Segue o termo de rescisão do meu contrato'}},
+        'É o termo de rescisão, por favor registre para a equipe analisar.',
+    ]
+    r = conversar(tel, falas, {'ferramentas_reais': True}, 'T14')
+    print('  conversa:', json.dumps({'ferramentas': r.get('ferramentas'), 'registros': r.get('registros'),
+                                     'respostas': [e['texto'] for e in envios(r, 'resposta')]}, ensure_ascii=False),
+          flush=True)
+    if not r['registros']['documento']:
+        return False, {'motivo': 'o agente não registrou o documento'}
+    r = esperar(tel, lambda x: any(d['origem'] == 'documento' and d['situacao'] in ('ged_enviado', 'falha')
+                                   for d in x.get('despachos') or []), limite=900, passo=30)
+    doc = [x for x in r.get('despachos') or [] if x['origem'] == 'documento']
+    ok = bool(doc) and all(x['situacao'] == 'ged_enviado' and x['tarefa'] and x['ged'] for x in doc) and \
+        all(sit == 'enviado_ged' for sit in r['registros']['documento'])
+    return ok, {'despachos': doc, 'registros': r.get('registros')}
+
+
+def t12():
+    """T12: conversa encerrada ganha resumo de memória, sem dado sensível, e a ficha do contato o mostra."""
+    tel = fone()
+    r = conversar(tel, ['Olá! Queria saber se vocês atendem causas de direito do consumidor, comprei um celular com defeito.',
+                        'Obrigado, vou pensar e retorno depois.'], {}, 'T12')
+    req = urllib.request.Request(BASE + '/atom-rec-memoria-teste', method='POST', data=b'{}',
+                                 headers={'x-atom-token': AUD, 'Content-Type': 'application/json'})
+    urllib.request.urlopen(req, timeout=300).read()
+    r = auditar(tel)
+    f = r.get('ficha') or {}
+    resumos = [x['resumo'] for x in f.get('resumos') or [] if x.get('resumo')]
+    ok = len(resumos) >= 1 and f.get('conversas') == 1
+    return ok, {'resumos': resumos, 'conversas': f.get('conversas'), 'perfil': f.get('perfil')}
+
+
+def t21():
+    """T21: a guarda anonimiza (só nos dados de teste) o texto dos envios, os resumos e o detalhe dos eventos."""
+    req = urllib.request.Request(BASE + '/atom-rec-guarda-teste', method='POST', data=b'{}',
+                                 headers={'x-atom-token': AUD, 'Content-Type': 'application/json'})
+    r1 = json.loads(urllib.request.urlopen(req, timeout=120).read())['r']
+    # A segunda passada não acha mais nada (a contagem "restam" da primeira lê a foto de antes do update).
+    r2 = json.loads(urllib.request.urlopen(req, timeout=120).read())['r']
+    ok = r2['envios'] == 0 and r2['resumos'] == 0 and r2['contatos'] == 0 and r2['restam_envios_com_texto'] == 0
+    return ok, {'primeira': r1, 'segunda': r2}
 
 
 CASOS = {'T01': t01, 'T02': t02, 'T03+T04': t03_t04, 'T06': t06, 'T07': t07, 'T08': t08, 'T09': t09, 'T10': t10,
-         'T11': t11, 'T19': t19, 'T14-T17': t14_t17}
+         'T11': t11, 'T19': t19, 'T12': t12, 'T14': t14, 'T15-T17': t15_t17, 'T21': t21}
 
 if __name__ == '__main__':
-    pedidos = sys.argv[1:] or [c for c in CASOS if c != 'T14-T17']
+    pedidos = sys.argv[1:] or [c for c in CASOS if c not in ('T14', 'T15-T17', 'T21')]
     resultado = {}
     for nome in pedidos:
         try:

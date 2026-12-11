@@ -16,7 +16,7 @@
     "width": 520,
     "color": 5
    },
-   "id": "0d37a83a-c0d7-49d6-872c-2fa0ce303c67"
+   "id": "f9d4ebae-1eaa-443a-96fb-558cdd5f6f87"
   },
   {
    "name": "Às 3h20",
@@ -36,7 +36,7 @@
      ]
     }
    },
-   "id": "46489b23-21cd-4beb-a6f6-6e1b557eb6e0"
+   "id": "21bff462-7e30-439f-9905-869675c01240"
   },
   {
    "name": "Anonimizar",
@@ -59,7 +59,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "2db8b583-9c0d-4476-9aa0-971f23252a52"
+   "id": "2b3401ca-7681-449f-93be-e0d483b78b62"
   },
   {
    "name": "Ensaio",
@@ -83,7 +83,7 @@
      "name": "ATOM · REC · Auditoria · Token"
     }
    },
-   "id": "865ca929-31d8-4177-88f7-04f98e45d312"
+   "id": "dd3da6c1-5b95-4098-8bfd-ef0376f43bd9"
   },
   {
    "name": "Anonimizar o teste",
@@ -95,7 +95,7 @@
    ],
    "parameters": {
     "operation": "executeQuery",
-    "query": "with t as (select id, contato_externo from recepcao.sessao where conversa_externa like 'teste-wa-%'),\nct as (select contato_externo from atom_rec.contato where telefone like '5500%'),\ne as (\n  update atom_rec.envio set conteudo = null, erro = null\n   where (sessao_id in (select id from t) or contato_externo in (select contato_externo from ct))\n     and (conteudo is not null or erro is not null)\n  returning 1\n), m as (\n  update atom_rec.memoria_sessao set resumo = null where sessao_id in (select id from t) and resumo is not null\n  returning 1\n), v as (\n  update atom_rec.evento set detalhe = jsonb_build_object('anonimizado_em', now())\n   where contato_externo in (select contato_externo from ct) and not (detalhe ? 'anonimizado_em') and detalhe <> '{}'::jsonb\n     and criado_em < now() - interval '1 minute'\n  returning 1\n), c as (\n  update atom_rec.contato set nome_perfil = null, jid = null, lid = null, atualizado_em = now()\n   where contato_externo in (select contato_externo from ct) and (nome_perfil is not null or jid is not null or lid is not null)\n  returning 1\n)\nselect jsonb_build_object('teste', true, 'envios', (select count(*) from e), 'resumos', (select count(*) from m),\n       'eventos', (select count(*) from v), 'contatos', (select count(*) from c),\n       'restam_envios_com_texto', (select count(*) from atom_rec.envio where (sessao_id in (select id from t)\n                                     or contato_externo in (select contato_externo from ct)) and conteudo is not null)) as r;",
+    "query": "with t as (select id, contato_externo from recepcao.sessao where conversa_externa like 'teste-wa-%'),\nct as (select contato_externo from atom_rec.contato where telefone like '5500%'),\ne as (\n  update atom_rec.envio set conteudo = null, erro = null\n   where (sessao_id in (select id from t) or contato_externo in (select contato_externo from ct))\n     and (conteudo is not null or erro is not null)\n  returning 1\n), m as (\n  update atom_rec.memoria_sessao set resumo = null where sessao_id in (select id from t) and resumo is not null\n  returning 1\n), v as (\n  update atom_rec.evento set detalhe = jsonb_build_object('anonimizado_em', now())\n   where contato_externo in (select contato_externo from ct) and not (detalhe ? 'anonimizado_em') and detalhe <> '{}'::jsonb\n     and criado_em < now() - interval '1 minute'\n  returning 1\n), c as (\n  update atom_rec.contato set nome_perfil = null, jid = null, lid = null, atualizado_em = now()\n   where contato_externo in (select contato_externo from ct) and (nome_perfil is not null or jid is not null or lid is not null)\n  returning 1\n)\nselect jsonb_build_object('teste', true, 'envios', (select count(*) from e), 'resumos', (select count(*) from m),\n       'eventos', (select count(*) from v), 'contatos', (select count(*) from c),\n       -- Lê a foto de antes do update desta mesma consulta: vale para a segunda passada.\n       'restam_envios_com_texto', (select count(*) from atom_rec.envio where (sessao_id in (select id from t)\n                                     or contato_externo in (select contato_externo from ct)) and conteudo is not null)) as r;",
     "options": {
      "connectionTimeout": 20
     }
@@ -106,7 +106,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "1a544309-5294-4071-b1e6-56ccbbbcae84"
+   "id": "41369da5-9bac-4eba-b5b5-fa0d404b9216"
   }
  ],
  "connections": {

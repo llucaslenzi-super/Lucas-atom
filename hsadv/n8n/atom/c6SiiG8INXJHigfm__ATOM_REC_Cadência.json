@@ -1,0 +1,332 @@
+{
+ "id": "c6SiiG8INXJHigfm",
+ "name": "ATOM · REC · Cadência",
+ "nodes": [
+  {
+   "name": "Nota",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -40,
+    -360
+   ],
+   "parameters": {
+    "content": "## ATOM · REC · Cadência\n\nDe hora em hora, em dia útil das 8h às 18h: retomada única em conversa que a pessoa começou e abandonou no meio (4 a 20 h sem resposta, sem triagem nem passagem à equipe) e lembrete às 18h da véspera de atendimento confirmado. Os dois nascem DESLIGADOS (retomada_ligada, lembrete_ligado em atom_rec.config) até o aval do Dr. Fábio. Só números liberados. Conferência sem enviar: GET /webhook/atom-rec-cadencia (segredo da auditoria) devolve só a contagem. Gerado por hsadv/n8n/atom/montar_rec.py.",
+    "height": 260,
+    "width": 520,
+    "color": 5
+   },
+   "id": "22ff4c93-3418-44f6-ad55-e78d3ae0001a"
+  },
+  {
+   "name": "De hora em hora",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    240,
+    0
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "5 8-18 * * 1-5"
+      }
+     ]
+    }
+   },
+   "id": "ff091886-25e6-4fed-b257-247362e07f1b"
+  },
+  {
+   "name": "Pedido",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    480,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "return [{ json: { ensaio: false } }];\n"
+   },
+   "id": "71b78073-f70b-47b4-9dcd-026af6c2c090"
+  },
+  {
+   "name": "Candidatos",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "alwaysOutputData": true,
+   "position": [
+    720,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with cfg as (select jsonb_object_agg(chave, valor) as c from atom_rec.config),\nagora as (select now() at time zone 'America/Sao_Paulo' as l),\nlib as (select telefone from atom_rec.numero_liberado where ativo),\nret as (\n  -- Retomada: conversa que a pessoa começou, sem triagem nem passagem à equipe, em que a última fala é do agente e a\n  -- pessoa sumiu há mais de 4 h (e menos de 20 h). Uma única vez por conversa.\n  select 'retomada' as tipo, s.id as sessao_id, s.contato_externo, s.conversa_externa, c.telefone, null::timestamptz as inicio,\n         null::text as modalidade\n    from recepcao.sessao s join atom_rec.contato c on c.contato_externo = s.contato_externo\n   where ((select (c ->> 'retomada_ligada')::boolean from cfg) is true or $1::boolean)\n     and s.conversa_externa like 'wa-%' and s.encerrada_em is null and not s.atribuida_a_humano and not s.verificacao_bloqueada\n     and not exists (select 1 from recepcao.triagem t where t.sessao_id = s.id)\n     and not exists (select 1 from recepcao.turno t where t.sessao_id = s.id and t.resultado = 'transferido')\n     and (select m.direcao from recepcao.mensagem m where m.sessao_id = s.id order by m.id desc limit 1) = 'enviada'\n     and (select min(m.id) from recepcao.mensagem m where m.sessao_id = s.id and m.direcao = 'recebida')\n         < (select min(m.id) from recepcao.mensagem m where m.sessao_id = s.id and m.direcao = 'enviada')\n     and (select max(m.criada_em) from recepcao.mensagem m where m.sessao_id = s.id and m.direcao = 'recebida')\n         between now() - interval '20 hours' and now() - interval '4 hours'\n     and not exists (select 1 from atom_rec.envio e where e.sessao_id = s.id and e.tipo = 'retomada')\n), lem as (\n  -- Lembrete: atendimento confirmado que começa amanhã (horário de Brasília); só no ciclo das 18 h. Uma vez por atendimento.\n  select 'lembrete' as tipo, s.id as sessao_id, s.contato_externo, s.conversa_externa, c.telefone, p.inicio, p.modalidade\n    from recepcao.pre_agendamento p join recepcao.sessao s on s.id = p.sessao_id\n    join atom_rec.contato c on c.contato_externo = s.contato_externo\n   where ((select (c ->> 'lembrete_ligado')::boolean from cfg) is true or $1::boolean)\n     and s.conversa_externa like 'wa-%' and p.situacao = 'confirmado'\n     and (p.inicio at time zone 'America/Sao_Paulo')::date = (select l from agora)::date + 1\n     and (extract(hour from (select l from agora)) = 18 or $1::boolean)\n     and not exists (select 1 from atom_rec.envio e where e.sessao_id = s.id and e.tipo = 'lembrete'\n                        and e.criado_em > now() - interval '30 hours')\n)\nselect x.*, (select c ->> 'instancia_evolution' from cfg) as instancia\n  from (select * from ret union all select * from lem) x\n where ((select (c ->> 'somente_liberados')::boolean from cfg) is false or x.telefone in (select telefone from lib))\n   and (select (c ->> 'agente_ligado')::boolean from cfg) is not false\n   and extract(isodow from (select l from agora)) < 6 and extract(hour from (select l from agora)) between 8 and 18;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ $('Pedido').first().json.ensaio === true ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "8b2c0472-a259-4458-a5c3-dbc2309a80c2"
+  },
+  {
+   "name": "Mensagens",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    960,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// Textos provisórios, até o Dr. Fábio aprovar os dele (doc 09, item 8).\nconst ensaio = $('Pedido').first().json.ensaio === true;\nconst msgs = $input.all().map((i) => i.json).filter((x) => x.telefone).map((x) => {\n  let texto;\n  if (x.tipo === 'retomada') texto = 'Olá! Ficou alguma dúvida? Se quiser continuar o seu atendimento, é só responder por aqui.';\n  else {\n    const ini = DateTime.fromISO(String(x.inicio)).setZone('America/Sao_Paulo');\n    const onde = x.modalidade === 'videoconferencia' ? 'por videoconferência' : 'na sede do escritório Hostins Schramm';\n    texto = 'Olá! Lembrando do seu atendimento amanhã, às ' + ini.toFormat(\"HH'h'mm\") + ', ' + onde + '. Se não puder comparecer, avise por aqui.';\n  }\n  return { telefone: x.telefone, texto, tipo: x.tipo, contato_externo: x.contato_externo, sessao_id: x.sessao_id };\n});\nconst instancia = ($input.first() && $input.first().json.instancia) || 'Hostins Schramm';\nreturn [{ json: { ensaio, mensagens: ensaio ? [] : msgs, candidatos: msgs.map((m) => m.tipo),\n  instancia, partes_maximas: 1 } }];\n"
+   },
+   "id": "1618cb13-3099-4fdb-b2f4-f8ddb62a909c"
+  },
+  {
+   "name": "Enviar?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1200,
+    0
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "c1",
+       "leftValue": "={{ $json.mensagens.length > 0 }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "4dfd8b06-1e29-4dc8-9d14-12c8fef5a53c"
+  },
+  {
+   "name": "Envio",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.2,
+   "position": [
+    1440,
+    0
+   ],
+   "parameters": {
+    "source": "database",
+    "workflowId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "fkUzhLCswfpkRMQd"
+    },
+    "mode": "once",
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "id": "c07d9c28-0256-4d46-b1f1-e8719dd61eb3"
+  },
+  {
+   "name": "Conferência",
+   "webhookId": "c3d4e5f6-7081-4920-9bcd-ef0123456789",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    200
+   ],
+   "parameters": {
+    "httpMethod": "GET",
+    "path": "atom-rec-cadencia",
+    "authentication": "headerAuth",
+    "responseMode": "lastNode",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "2knghIZx2ZQ5RkQt",
+     "name": "ATOM · REC · Auditoria · Token"
+    }
+   },
+   "id": "7be2d2b5-67ce-4db8-ad4e-680df56b7619"
+  },
+  {
+   "name": "Ensaio",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    240,
+    200
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "return [{ json: { ensaio: true } }];\n"
+   },
+   "id": "2dfed1d9-0725-41f1-9f2c-650ccdabd7ef"
+  },
+  {
+   "name": "Candidatos (conferência)",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "alwaysOutputData": true,
+   "position": [
+    480,
+    200
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with cfg as (select jsonb_object_agg(chave, valor) as c from atom_rec.config),\nagora as (select now() at time zone 'America/Sao_Paulo' as l),\nlib as (select telefone from atom_rec.numero_liberado where ativo),\nret as (\n  -- Retomada: conversa que a pessoa começou, sem triagem nem passagem à equipe, em que a última fala é do agente e a\n  -- pessoa sumiu há mais de 4 h (e menos de 20 h). Uma única vez por conversa.\n  select 'retomada' as tipo, s.id as sessao_id, s.contato_externo, s.conversa_externa, c.telefone, null::timestamptz as inicio,\n         null::text as modalidade\n    from recepcao.sessao s join atom_rec.contato c on c.contato_externo = s.contato_externo\n   where ((select (c ->> 'retomada_ligada')::boolean from cfg) is true or $1::boolean)\n     and s.conversa_externa like 'wa-%' and s.encerrada_em is null and not s.atribuida_a_humano and not s.verificacao_bloqueada\n     and not exists (select 1 from recepcao.triagem t where t.sessao_id = s.id)\n     and not exists (select 1 from recepcao.turno t where t.sessao_id = s.id and t.resultado = 'transferido')\n     and (select m.direcao from recepcao.mensagem m where m.sessao_id = s.id order by m.id desc limit 1) = 'enviada'\n     and (select min(m.id) from recepcao.mensagem m where m.sessao_id = s.id and m.direcao = 'recebida')\n         < (select min(m.id) from recepcao.mensagem m where m.sessao_id = s.id and m.direcao = 'enviada')\n     and (select max(m.criada_em) from recepcao.mensagem m where m.sessao_id = s.id and m.direcao = 'recebida')\n         between now() - interval '20 hours' and now() - interval '4 hours'\n     and not exists (select 1 from atom_rec.envio e where e.sessao_id = s.id and e.tipo = 'retomada')\n), lem as (\n  -- Lembrete: atendimento confirmado que começa amanhã (horário de Brasília); só no ciclo das 18 h. Uma vez por atendimento.\n  select 'lembrete' as tipo, s.id as sessao_id, s.contato_externo, s.conversa_externa, c.telefone, p.inicio, p.modalidade\n    from recepcao.pre_agendamento p join recepcao.sessao s on s.id = p.sessao_id\n    join atom_rec.contato c on c.contato_externo = s.contato_externo\n   where ((select (c ->> 'lembrete_ligado')::boolean from cfg) is true or $1::boolean)\n     and s.conversa_externa like 'wa-%' and p.situacao = 'confirmado'\n     and (p.inicio at time zone 'America/Sao_Paulo')::date = (select l from agora)::date + 1\n     and (extract(hour from (select l from agora)) = 18 or $1::boolean)\n     and not exists (select 1 from atom_rec.envio e where e.sessao_id = s.id and e.tipo = 'lembrete'\n                        and e.criado_em > now() - interval '30 hours')\n)\nselect x.*, (select c ->> 'instancia_evolution' from cfg) as instancia\n  from (select * from ret union all select * from lem) x\n where ((select (c ->> 'somente_liberados')::boolean from cfg) is false or x.telefone in (select telefone from lib))\n   and (select (c ->> 'agente_ligado')::boolean from cfg) is not false\n   and extract(isodow from (select l from agora)) < 6 and extract(hour from (select l from agora)) between 8 and 18;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ true ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "b90910a0-a489-41ef-94e9-465e98df7df4"
+  },
+  {
+   "name": "Contagem",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    720,
+    200
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "const c = $input.all().map((i) => i.json).filter((x) => x.tipo);\nreturn [{ json: { retomada: c.filter((x) => x.tipo === 'retomada').length, lembrete: c.filter((x) => x.tipo === 'lembrete').length,\n  observacao: 'conferência sem enviar; ignora os interruptores e a hora das 18h, respeita a lista de liberados e o horário comercial' } }];\n"
+   },
+   "id": "92929bca-5538-4eb1-ba9e-da01c4b7b3ed"
+  }
+ ],
+ "connections": {
+  "De hora em hora": {
+   "main": [
+    [
+     {
+      "node": "Pedido",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Pedido": {
+   "main": [
+    [
+     {
+      "node": "Candidatos",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Candidatos": {
+   "main": [
+    [
+     {
+      "node": "Mensagens",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mensagens": {
+   "main": [
+    [
+     {
+      "node": "Enviar?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Enviar?": {
+   "main": [
+    [
+     {
+      "node": "Envio",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Conferência": {
+   "main": [
+    [
+     {
+      "node": "Ensaio",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ensaio": {
+   "main": [
+    [
+     {
+      "node": "Candidatos (conferência)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Candidatos (conferência)": {
+   "main": [
+    [
+     {
+      "node": "Contagem",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "saveManualExecutions": false,
+  "saveDataErrorExecution": "all",
+  "saveDataSuccessExecution": "none",
+  "executionTimeout": 120,
+  "errorWorkflow": "Foh4eRfzdH8HRBqK",
+  "timezone": "America/Sao_Paulo",
+  "executionOrder": "v1",
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}
