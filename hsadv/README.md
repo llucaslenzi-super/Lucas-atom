@@ -13,6 +13,8 @@ Auditoria e documentação do **Agente de Recepção** da **Hostins Schramm Advo
 | `docs/01-inventario-projeto.md` | Inventário completo do projeto (documento 13, v0.1) escrito pelo curador Dr. Fábio Schramm — o contexto autoritativo. |
 | `docs/02-estrutura-agente-n8n.md` | Log de estrutura da instância n8n do agente (`n8n.hsadv.cloud`), levantado por mim via REST API e reconciliado com o inventário. |
 | `docs/03-api-autojur.md` | Referência de integração da API AutoJur do tenant HSADV (base, auth `Chave-Api`, 18 endpoints, DTOs). Key validada. |
+| `docs/04-plano-acao-whatsapp.md` | Plano de ação para colocar o agente num WhatsApp de atendimento. |
+| `docs/05-diagnostico-instancias.md` | Diagnóstico dos 97 workflows das duas instâncias (VPS + Cloud), com achados e prioridades. CSV em `n8n/diagnostico-20261211.csv`. |
 | `autojur/swagger.json` | Contrato Swagger 2.0 público do tenant (`hsadv.autojur.com.br/rest`). |
 | `n8n/workflows/` | Os 21 workflows `REC ·` exportados da VPS (JSON). Sem valores de credencial (só referências por nome/id). |
 | `n8n/workflows-inventario.ndjson` | Dump cru dos 21 workflows num arquivo (auditoria). |
