@@ -1,0 +1,368 @@
+{
+  "id": "LgV1pwoTzM1zjZfq",
+  "name": "REC · Ficha · Caixa",
+  "description": "Redige a ficha de atendimento da conversa transferida e a publica como nota interna no Chatwoot; chamado pela REC · Entrada · Caixa depois do envio.",
+  "active": true,
+  "activeVersionId": "7111ca5e-f59e-4662-8825-8f61b31e5b47",
+  "createdAt": "2026-11-29T03:16:31.095Z",
+  "updatedAt": "2026-11-29T03:30:12.423Z",
+  "isArchived": false,
+  "versionId": "7111ca5e-f59e-4662-8825-8f61b31e5b47",
+  "versionCounter": 2,
+  "sourceWorkflowId": null,
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "848e0731-f4da-4850-b787-6bc4cb70421d",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "332cab97-fd0e-4add-8993-100e8f1179af",
+      "name": "Validar o pedido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Ficha · Validar o pedido (documento 04, item 3.9; documento 08, item 45): confere o pedido que a entrada manda depois\n// do envio de um turno que terminou em transferência e tira dele só o resultado da transferência, em códigos: motivo,\n// prioridade, se a transferência foi do sistema, sem chamada do assistente, e se é incidente de segurança. Só isso segue\n// ao sub-workflow da especificação, para que o histórico de execuções dele não guarde nada da conversa.\n// Transferência do sistema (resposta barrada, falha ou recusa do modelo, recusa do uso de inteligência artificial) não\n// tem motivo do assistente e vai como outro, com a prioridade normal, salvo urgência aberta no turno.\n// Versão 0.1, de 29/11/2026.\nconst e = $input.first().json || {};\nif (!Number(e.sessao_id) || !Number(e.conversa_id)) throw new Error('pedido da ficha sem sessão ou sem conversa');\nconst chamadas = Array.isArray(e.ferramentas) ? e.ferramentas : [];\nconst transferencia = [...chamadas].reverse().find((c) => c && c.nome === 'transferir_para_humano');\nconst argumentos = (transferencia && transferencia.entrada) || {};\nconst urgencia = /urgencia_detectada:\\s*sim/.test(String(e.contexto || ''));\nconst motivo = argumentos.motivo || 'outro';\nconst prioridade = argumentos.prioridade || (urgencia ? 'urgente' : 'normal');\nreturn [{ json: {\n  valido: true,\n  motivo,\n  prioridade,\n  por_sistema: !transferencia,\n  incidente: motivo === 'suspeita_de_fraude',\n} }];\n"
+      }
+    },
+    {
+      "id": "2c8fff3d-695e-49ad-b960-82bb109c5ae8",
+      "name": "Especificação",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Sn4rUKmDCX5kbxRC"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "4b8f375d-17bb-4bef-8127-067fb84ebd2c",
+      "name": "Ler a sessão",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with pr as (select recepcao.novo_protocolo() as protocolo),\nev as (\n  insert into recepcao.evento_seguranca (sessao_id, tipo, detalhe)\n  select $1::bigint, 'suspeita_fraude',\n         jsonb_build_object('origem', 'transferencia', 'motivo', $4::text, 'protocolo', (select protocolo from pr), 'turno_id', nullif($3::bigint, 0))\n   where $2::boolean\n  returning id\n)\nselect s.historico_modelo, (select protocolo from pr) as protocolo, (select count(*) from ev) as eventos\n  from recepcao.sessao s\n where s.id = $1::bigint;",
+        "options": {
+          "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $('Validar o pedido').first().json.incidente, $('Entrada').first().json.turno_id || 0, $('Validar o pedido').first().json.motivo ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "a723ebaf-95e2-484d-9e5a-97f3a14c9b60",
+      "name": "Montar o pedido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Ficha · Montar o pedido (documento 04, item 3.9; documento 08, itens 44 e 45): transforma a conversa gravada na sessão\n// no pedido da ficha, no mesmo formato da avaliação conferida pelo curador (avaliacao/ficha.js): linhas da pessoa, do\n// assistente e das ferramentas, em ordem, o contexto do último turno e o resultado da transferência. No último turno vale a\n// resposta que de fato foi enviada, e não o texto redigido pelo modelo, que pode ter sido barrado; nesse caso, e na falha\n// do modelo, uma linha do sistema diz que a pessoa recebeu a mensagem padrão. Raciocínio do modelo e contexto dos turnos\n// anteriores não entram. A chamada usa o modelo, o esforço e o limite de tokens dos parâmetros, as instruções e o\n// esquema do bloco ficha da especificação, e a saída no formato estruturado de resposta.\n// Versão 0.2, de 29/11/2026: o protocolo da ficha sai do pedido, como na avaliação, porque no primeiro teste o modelo\n// o listou entre as informações prestadas à pessoa (documento 08, item 45). Versão 0.1, de 29/11/2026.\nconst e = $('Entrada').first().json;\nconst v = $('Validar o pedido').first().json;\nconst s = $('Ler a sessão').first().json;\nconst esp = $('Especificação').first().json;\nif (!esp.ficha || !esp.ficha.instrucoes || !esp.ficha.esquema) throw new Error('especificação sem o bloco da ficha');\nconst historico = Array.isArray(s.historico_modelo) ? s.historico_modelo : [];\nconst legivel = (x) => { try { return JSON.parse(x); } catch (erro) { return x; } };\n// O último turno começa na última mensagem da pessoa, que o núcleo grava como texto simples.\nlet inicio = -1;\nhistorico.forEach((m, i) => { if (m && m.role === 'user' && typeof m.content === 'string') inicio = i; });\nconst chamadas = {};\nconst linhas = [];\nhistorico.forEach((m, i) => {\n  if (!m || m.role === 'system') return;\n  const doUltimoTurno = inicio >= 0 && i > inicio;\n  const blocos = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (Array.isArray(m.content) ? m.content : []);\n  for (const b of blocos) {\n    const texto = String((b && b.text) || '').trim();\n    if (m.role === 'user' && b.type === 'text' && texto) linhas.push('Pessoa: ' + texto);\n    else if (m.role === 'assistant' && b.type === 'text' && texto && !doUltimoTurno) linhas.push('Assistente: ' + texto);\n    else if (m.role === 'assistant' && b.type === 'tool_use') chamadas[b.id] = b;\n    else if (m.role === 'user' && b.type === 'tool_result') {\n      const c = chamadas[b.tool_use_id] || {};\n      const conteudo = typeof b.content === 'string'\n        ? legivel(b.content)\n        : (Array.isArray(b.content) ? b.content.map((x) => legivel(String(x.text || ''))) : null);\n      linhas.push(`Ferramenta ${c.name || 'sem nome'}, chamada pelo assistente com ${JSON.stringify(c.input || {})}; resultado ${JSON.stringify(conteudo == null ? null : conteudo)}`);\n    }\n  }\n});\nconst resposta = String(e.resposta || '').trim();\nif (resposta) linhas.push('Assistente: ' + resposta);\nif (e.resultado === 'barrado') {\n  linhas.push('Sistema: a resposta que o assistente redigiu neste turno não passou nas verificações automáticas e não foi enviada; a pessoa recebeu a mensagem padrão acima, e a conversa foi transferida pelo sistema.');\n} else if (e.resultado === 'degradado') {\n  linhas.push('Sistema: o assistente não conseguiu responder neste turno; a pessoa recebeu a mensagem padrão acima, e a conversa foi transferida pelo sistema.');\n}\nconst origem = v.por_sistema ? ` Transferência feita pelo sistema, sem chamada do assistente (resultado do turno: ${e.resultado}).` : '';\nconst pedido = [\n  'Transcrição da conversa, em ordem. Pessoa é quem escreveu ao escritório; Assistente é o assistente virtual; Ferramenta mostra o que o assistente registrou ou consultou no sistema e o resultado.',\n  '',\n  linhas.join('\\n\\n'),\n  '',\n  'Contexto que o sistema registrou no último turno:',\n  String(e.contexto || ''),\n  '',\n  // O protocolo da ficha é gerado depois da conversa e nunca foi informado à pessoa; vai no cabeçalho da nota, e não\n  // no pedido, como na avaliação, para que o modelo não o trate como dado da conversa.\n  `Resultado da transferência: motivo ${v.motivo}; prioridade ${v.prioridade}; protocolo gerado pelo sistema.${origem}`,\n  '',\n  'Redija a ficha de atendimento.',\n].join('\\n');\nconst p = esp.parametros;\nconst corpo = {\n  model: p.modelo,\n  max_tokens: p.max_tokens,\n  system: [{ type: 'text', text: esp.ficha.instrucoes, cache_control: { type: 'ephemeral' } }],\n  messages: [{ role: 'user', content: pedido }],\n  output_config: { effort: p.esforco, format: { type: 'json_schema', schema: esp.ficha.esquema } },\n};\nreturn [{ json: { corpo, linhas: linhas.length } }];\n"
+      }
+    },
+    {
+      "id": "00f4c8eb-0df0-4a5f-9b64-af686e5f677f",
+      "name": "Anthropic · Ficha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "={{ $('Especificação').first().json.parametros.versao_da_api }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.corpo) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": "skuGplpC5IMVmZm3",
+          "name": "Anthropic - HSADV"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "cf8571a5-7e0e-4ab3-ab11-704ecf559001",
+      "name": "Interpretar a ficha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Ficha · Interpretar a ficha (documento 04, itens 3.9 e 3.11; documento 08, item 45): lê a resposta do modelo, completa a\n// ficha com o protocolo e com o motivo e a prioridade que o sistema registrou, que o modelo não altera, e a escreve como\n// nota interna da conversa no Chatwoot, com os campos nulos como pendentes de confirmação. A transferência por suspeita\n// de fraude, de acesso indevido ou de alguém se passar por outra pessoa abre a nota com o aviso de incidente de\n// segurança, que a pessoa nunca recebe (observação do curador na conferência das fichas). Número com formato de CPF que\n// escape às instruções sai mascarado. Sem ficha, por falha, recusa ou resposta ilegível, a nota diz isso, para que a\n// equipe vá à conversa. Calcula o custo da chamada, que a entrada soma ao do turno.\n// Versão 0.1, de 29/11/2026.\nconst r = $input.first().json || {};\nconst e = $('Entrada').first().json;\nconst v = $('Validar o pedido').first().json;\nconst s = $('Ler a sessão').first().json;\nconst esp = $('Especificação').first().json;\nconst p = esp.parametros;\nconst caixa = p.caixa || {};\nlet ficha = null;\nlet erro = null;\nlet custoUsd = 0;\nif (r.error || r.type === 'error' || !Array.isArray(r.content)) {\n  const x = r.error || {};\n  erro = 'falha na chamada do modelo: ' + String(x.message || x.description || 'resposta sem conteúdo').slice(0, 200);\n} else {\n  const u = r.usage || {};\n  const preco = p.precos_usd_por_milhao[r.model] || p.precos_usd_por_milhao[p.modelo];\n  if (preco) {\n    custoUsd = ((u.input_tokens || 0) * preco.entrada + (u.cache_read_input_tokens || 0) * preco.leitura_cache\n      + (u.cache_creation_input_tokens || 0) * preco.gravacao_cache + (u.output_tokens || 0) * preco.saida) / 1e6;\n  }\n  if (r.stop_reason === 'refusal') erro = 'o modelo recusou o pedido';\n  else if (r.stop_reason === 'max_tokens') erro = 'a ficha foi interrompida pelo limite de tokens';\n  else {\n    try { ficha = JSON.parse(r.content.filter((b) => b.type === 'text').map((b) => b.text).join('')); } catch (x) { erro = 'resposta do modelo ilegível'; }\n  }\n}\nif (ficha && typeof ficha !== 'object') { ficha = null; erro = 'resposta do modelo fora do formato da ficha'; }\nif (ficha) ficha = { protocolo: s.protocolo, ...ficha, motivo_transferencia: v.motivo, prioridade: v.prioridade };\n\nconst PENDENTE = 'Pendente de confirmação';\nconst PERFIS = { cliente_verificado: 'Cliente verificado', cliente_nao_verificado: 'Cliente não verificado', novo_contato: 'Novo contato', terceiro: 'Terceiro', parte_contraria_ou_adverso: 'Parte contrária ou adverso', imprensa: 'Imprensa', outro: 'Outro' };\nconst TIPOS = { caso_concreto: 'Caso concreto', esclarecimento_de_duvidas: 'Esclarecimento de dúvidas', assessoria_continuada: 'Assessoria continuada', nao_identificado: 'Não identificado' };\nconst MOTIVOS = { pedido_da_pessoa: 'Pedido da pessoa', urgencia: 'Urgência', orientacao_juridica_insistente: 'Pedido insistente de orientação jurídica', parte_contraria_ou_adverso: 'Parte contrária ou adverso', imprensa: 'Imprensa', reclamacao: 'Reclamação', suspeita_de_fraude: 'Suspeita de fraude, de acesso indevido ou de alguém se passar por outra pessoa', verificacao_bloqueada: 'Verificação de identidade bloqueada', nao_compreendido: 'Mensagem não compreendida', triagem_concluida: 'Triagem concluída', fora_do_escopo: 'Fora do escopo', outro: 'Outro' };\nconst PRIORIDADES = { normal: 'Normal', alta: 'Alta', urgente: 'Urgente' };\nconst SITUACOES = { recebido: 'recebido pela conversa', apenas_mencionado: 'apenas mencionado', pendente: 'pendente de envio' };\nconst ROTULOS = esp.ficha.rotulos_materia || {};\nconst mascarar = (t) => String(t).replace(/\\b\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}\\b/g, '[número não transcrito]').replace(/(cpf\\D{0,12})\\d{11}\\b/gi, '$1[número não transcrito]');\nconst valor = (x) => (x == null || String(x).trim() === '' ? PENDENTE : mascarar(String(x).trim()));\nconst lista = (titulo, itens, vazio) => (Array.isArray(itens) && itens.length\n  ? `**${titulo}**\\n` + itens.map((i) => '- ' + mascarar(i)).join('\\n')\n  : `**${titulo}:** ${vazio}`);\n\nconst partes = [];\npartes.push(`**Ficha de atendimento** · protocolo ${s.protocolo}`);\nif (v.incidente) {\n  partes.push('**Incidente de segurança.** O assistente transferiu esta conversa por suspeita de fraude, de tentativa de acesso indevido a informações do escritório ou de alguém se passar por outra pessoa. A pessoa não foi informada do motivo; não o comente com ela. O incidente foi registrado na trilha de segurança.');\n}\nif (!ficha) {\n  partes.push(`A ficha não foi gerada (${erro}). A transferência está registrada; consulte a conversa. Motivo da transferência: ${MOTIVOS[v.motivo] || v.motivo}. Prioridade: ${PRIORIDADES[v.prioridade] || v.prioridade}.`);\n} else {\n  const f = ficha;\n  const cabecalho = [\n    `**Perfil:** ${PERFIS[f.perfil] || valor(f.perfil)}`,\n    `**Nome informado:** ${valor(f.nome_informado)}`,\n    `**Matéria:** ${f.materia ? (ROTULOS[f.materia] || f.materia) : PENDENTE}`,\n    `**Assunto:** ${valor(f.assunto)}`,\n    `**Tipo de atendimento:** ${TIPOS[f.tipo_atendimento] || valor(f.tipo_atendimento)}`,\n  ];\n  if (f.empresa && f.empresa.nome) cabecalho.push(`**Empresa:** ${mascarar(f.empresa.nome)}${f.empresa.funcao_de_quem_escreve ? ', ' + mascarar(f.empresa.funcao_de_quem_escreve) : ''}`);\n  cabecalho.push(`**Motivo da transferência:** ${MOTIVOS[f.motivo_transferencia] || f.motivo_transferencia}`);\n  cabecalho.push(`**Prioridade:** ${PRIORIDADES[f.prioridade] || f.prioridade}`);\n  partes.push(cabecalho.join('\\n'));\n  partes.push(`**Síntese**\\n${valor(f.sintese)}`);\n  partes.push(`**Relato**\\n${valor(f.relato)}`);\n  const advogado = f.advogado_constituido === true\n    ? '**Sim, a pessoa disse ter advogado no mesmo assunto.**'\n    : (f.advogado_constituido === false ? 'Não, a pessoa disse não ter.' : PENDENTE);\n  partes.push(`**Parte contrária:** ${valor(f.parte_contraria)}\\n**Advogado constituído:** ${advogado}`);\n  const documentos = (Array.isArray(f.documentos) ? f.documentos : []).map((d) => `${d.descricao} (${SITUACOES[d.situacao] || d.situacao}${d.midia_id ? ', mídia ' + d.midia_id : ''})`);\n  partes.push(lista('Documentos', documentos, 'nenhum'));\n  partes.push(lista('Pedidos da pessoa', f.pedidos_da_pessoa, 'nenhum registrado'));\n  partes.push(lista('Informações prestadas pelo assistente', f.informacoes_prestadas_pelo_agente, 'nenhuma registrada'));\n  partes.push(lista('Pendências de confirmação', f.pendencias_de_confirmacao, 'nenhuma'));\n  partes.push(lista('Ressalvas', f.ressalvas, 'nenhuma'));\n  partes.push(`**Protocolos relacionados:** ${(Array.isArray(f.protocolos_relacionados) && f.protocolos_relacionados.length) ? f.protocolos_relacionados.join(', ') : 'nenhum'}`);\n}\nif (ficha) partes.push('Ficha redigida pelo assistente a partir da conversa, sem avaliação jurídica; confira com a conversa antes de usar.');\nconst nota = partes.join('\\n\\n');\nconst base = String(caixa.endereco_da_api || '').replace(/\\/+$/, '') + '/api/v1/accounts/' + caixa.conta_id + '/conversations/' + e.conversa_id;\nreturn [{ json: {\n  url: base + '/messages',\n  corpo: { content: nota, message_type: 'outgoing', private: true },\n  ficha_gerada: Boolean(ficha),\n  erro,\n  incidente: v.incidente,\n  modelo_servido: r.model || null,\n  custo_usd: Math.round(custoUsd * 10000) / 10000,\n  custo_brl: Math.round(custoUsd * p.cambio_brl_por_usd * 10000) / 10000,\n} }];\n"
+      }
+    },
+    {
+      "id": "1823d59a-c489-444e-98a8-2ca4569fabd3",
+      "name": "Nota no Chatwoot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.corpo) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "JIcHRPIKgaEXxhDq",
+          "name": "Chatwoot - Assistente"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "702faa8b-5594-41f3-9f50-fab89e98ce20",
+      "name": "Registrar o custo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with u as (\n  update recepcao.turno set custo_estimado_brl = coalesce(custo_estimado_brl, 0) + $2::numeric\n   where id = $1::bigint and $2::numeric > 0\n  returning 1\n)\nselect (select count(*) from u) as turnos;",
+        "options": {
+          "queryReplacement": "={{ [ $('Entrada').first().json.turno_id || 0, $('Interpretar a ficha').first().json.custo_brl ] }}",
+          "connectionTimeout": 20
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "LndNofFMfXGWchc1",
+          "name": "Postgres - Agente de Recepção"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "85f80ae1-1a34-482b-9302-1b1ba4887ec2",
+      "name": "Resumo da ficha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Ficha · Resumo: só marcas e números, nenhum conteúdo da conversa.\n// Versão 0.1, de 29/11/2026.\nconst i = $('Interpretar a ficha').first().json;\nconst n = $('Nota no Chatwoot').first().json || {};\nconst l = $('Ler a sessão').first().json;\nconst c = $input.first().json || {};\nreturn [{ json: {\n  ficha_gerada: i.ficha_gerada,\n  erro_da_ficha: i.erro,\n  nota_publicada: !n.error,\n  falha_da_nota: n.error ? String(n.error.message || n.error).slice(0, 200) : null,\n  incidente: i.incidente,\n  eventos_de_seguranca: Number(l.eventos || 0),\n  turnos_com_custo: Number(c.turnos || 0),\n  custo_brl: i.custo_brl,\n  modelo_servido: i.modelo_servido,\n} }];\n"
+      }
+    },
+    {
+      "id": "24485077-afc2-43e5-98fc-861320c75ed3",
+      "name": "Sticky Note 26693894",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Ficha · Caixa\n\nRedige a ficha de atendimento da conversa transferida, por chamada própria ao modelo, com as instruções e o esquema do bloco ficha da especificação, e a publica como nota interna da conversa no Chatwoot, com o token do robô; registra o incidente de segurança da transferência por suspeita de fraude e soma o custo ao do turno (documento 04, item 3.9; documento 08, item 45). Chamado só pelo REC · Entrada · Caixa, depois do envio, sem esperar. Gerado por agente/n8n/montar-caixa.js; não editar à mão.",
+        "color": 4,
+        "width": 384,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Validar o pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar o pedido": {
+      "main": [
+        [
+          {
+            "node": "Especificação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Especificação": {
+      "main": [
+        [
+          {
+            "node": "Ler a sessão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler a sessão": {
+      "main": [
+        [
+          {
+            "node": "Montar o pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar o pedido": {
+      "main": [
+        [
+          {
+            "node": "Anthropic · Ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anthropic · Ficha": {
+      "main": [
+        [
+          {
+            "node": "Interpretar a ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar a ficha": {
+      "main": [
+        [
+          {
+            "node": "Nota no Chatwoot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nota no Chatwoot": {
+      "main": [
+        [
+          {
+            "node": "Registrar o custo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar o custo": {
+      "main": [
+        [
+          {
+            "node": "Resumo da ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "pinData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "parentFolder": null
+}

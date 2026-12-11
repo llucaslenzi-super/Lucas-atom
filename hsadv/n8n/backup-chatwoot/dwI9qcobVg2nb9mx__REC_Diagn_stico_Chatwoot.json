@@ -1,0 +1,158 @@
+{
+  "id": "dwI9qcobVg2nb9mx",
+  "name": "REC · Diagnóstico · Chatwoot",
+  "description": "Diagnóstico despublicado da credencial do Chatwoot: confere se o token é aceito na conta e se é o do robô, só com situações e números. Só execução manual.",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-11-27T14:04:10.588Z",
+  "updatedAt": "2026-11-27T14:04:10.588Z",
+  "isArchived": false,
+  "versionId": "0fd4324f-cbd3-4551-a102-c2b3b5a0cd76",
+  "versionCounter": 1,
+  "sourceWorkflowId": null,
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "84dbdc46-5ea8-40c9-8c81-84f84352e586",
+      "name": "Executar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "19a21705-ac1a-48c6-be10-c8f9f4c1a966",
+      "name": "Chamadas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Diagnóstico da credencial do Chatwoot: três leituras, só com situação e números, nenhum conteúdo de conversa.\nconst base = 'https://app.chatwoot.com/api/v1/accounts/199644';\nreturn [\n  { json: { teste: 'conversa_inexistente', url: base + '/conversations/999999' } },\n  { json: { teste: 'caixas', url: base + '/inboxes' } },\n  { json: { teste: 'times', url: base + '/teams' } },\n];"
+      }
+    },
+    {
+      "id": "4d2f74f9-251d-43a3-834a-ac04ed290f27",
+      "name": "Chatwoot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 300
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "JIcHRPIKgaEXxhDq",
+          "name": "Chatwoot - Assistente"
+        }
+      }
+    },
+    {
+      "id": "db95f0b2-023b-44cc-9abd-1d2825bea48b",
+      "name": "Resumo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Situação de cada leitura; das caixas e dos times, só número, nome e tipo.\nconst pedidos = $('Chamadas').all();\nreturn $input.all().map((r, i) => {\n  const corpo = r.json.body;\n  const lista = Array.isArray(corpo) ? corpo : (corpo && Array.isArray(corpo.payload) ? corpo.payload : null);\n  return { json: {\n    teste: pedidos[i].json.teste,\n    situacao_http: r.json.statusCode,\n    itens: lista ? lista.map((x) => ({ id: x.id, nome: x.name, tipo: x.channel_type || null })) : null,\n  } };\n});"
+      }
+    },
+    {
+      "id": "b025f8cf-43f1-43c3-a527-36a8faab17bc",
+      "name": "Sticky Note e2ab0a19",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Diagnóstico · Chatwoot\\n\\nConfere a credencial Chatwoot - Assistente na conta do escritório: conversa inexistente (404 indica token aceito), caixas e times (o token do robô não lista; o de usuário lista). Só execução manual; despublicado.",
+        "color": 5,
+        "width": 384,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Executar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Chamadas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chamadas": {
+      "main": [
+        [
+          {
+            "node": "Chatwoot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chatwoot": {
+      "main": [
+        [
+          {
+            "node": "Resumo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "pinData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "parentFolder": null
+}

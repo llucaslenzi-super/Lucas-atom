@@ -1,0 +1,84 @@
+{
+  "id": "rTyhHFCp6jcYbfCu",
+  "name": "REC · Diagnóstico · Assinatura",
+  "description": "Diagnóstico despublicado: confere se o nó de código calcula a assinatura HMAC dos webhooks do Chatwoot com dados de teste. Só execução manual.",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-11-27T11:43:02.067Z",
+  "updatedAt": "2026-11-27T11:43:02.067Z",
+  "isArchived": false,
+  "versionId": "57f187d7-2924-4760-802d-cda426e90625",
+  "versionCounter": 1,
+  "sourceWorkflowId": null,
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "d006b8ae-d663-44b8-89c6-4990d05ea38f",
+      "name": "Executar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "d4c44398-a0c3-4399-a6e4-981114d1ff49",
+      "name": "Conferir a assinatura",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Confere, com dados de teste, se o nó de código calcula a assinatura HMAC-SHA256 dos webhooks do Chatwoot\n// sem módulos do servidor: Web Crypto global e Buffer. Só situações; nenhum segredo real.\nconst r = {};\nr.buffer = typeof Buffer !== 'undefined' ? 'disponível' : 'ausente';\nr.web_crypto = (typeof crypto !== 'undefined' && crypto.subtle) ? 'disponível' : 'ausente';\nr.text_encoder = typeof TextEncoder !== 'undefined' ? 'disponível' : 'ausente';\nif (r.web_crypto === 'disponível') {\n  const enc = new TextEncoder();\n  const chave = await crypto.subtle.importKey('raw', enc.encode('segredo-de-teste'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);\n  const assinatura = await crypto.subtle.sign('HMAC', chave, enc.encode('1700000000.{\"a\":1}'));\n  const hex = [...new Uint8Array(assinatura)].map((b) => b.toString(16).padStart(2, '0')).join('');\n  r.assinatura_confere = hex === '46f6b67858f936aaf560640112fd5cb71ed2236fe5db65edfc7eaa5c871dbdaf';\n}\nreturn [{ json: r }];"
+      }
+    },
+    {
+      "id": "b5f475cb-ac0d-44fa-9d56-d71a5c6e978a",
+      "name": "Sticky Note 4b38869c",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## REC · Diagnóstico · Assinatura\\n\\nConfere, com dados de teste, se o nó de código calcula a assinatura dos webhooks do Chatwoot. Despublicado; só execução manual.",
+        "color": 4,
+        "width": 416,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Executar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Conferir a assinatura",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "pinData": null,
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "tags": [],
+  "parentFolder": null
+}
