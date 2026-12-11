@@ -1,0 +1,25 @@
+{
+  "codigo_contratacao": "SC0000000000",
+  "codigo_contrato_rm": "LL.0000.26",
+  "unidade": "AGÊNCIA DE ATENDIMENTO DE EXEMPLO",
+  "empresa": {
+    "razao_social": "MINHA EMPRESA DE CONSULTORIA LTDA",
+    "profissional": "NOME COMPLETO DO CONSULTOR",
+    "assinante": "NOME DO CONSULTOR",
+    "telefone": "47 9 0000-0000",
+    "email": "consultor@exemplo.com.br"
+  },
+  "cliente": {
+    "nome": "Nome do Responsável",
+    "cpf": "000.000.000-00",
+    "nascimento": "01/01/1990",
+    "telefone": "47 90000-0000",
+    "email": "contato@cliente.com.br",
+    "empresa": "Cliente Exemplo Ltda",
+    "cnpj": "00.000.000/0001-00"
+  },
+  "parcelas": [
+    {"numero": 1, "valor": 7814.25, "vencimento": "12/08/2026", "periodo_inicio": "03/07/2026", "periodo_fim": "31/07/2026", "horas": 16},
+    {"numero": 2, "valor": 7814.25, "vencimento": "16/09/2026", "periodo_inicio": "01/08/2026", "periodo_fim": "31/08/2026", "horas": 16}
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "numero_relatorio": 1,
+  "periodo_inicio": "03/07/2026",
+  "periodo_fim": "31/07/2026",
+  "data": "31/07/2026",
+  "horas_previstas": 16,
+  "horas_a_executar": 0,
+  "introducao": "Nesta etapa a consultoria realizou o diagnóstico dos processos ... (parágrafo de abertura, 3ª pessoa).",
+  "atividades": [
+    {
+      "titulo": "Diagnóstico dos processos atuais",
+      "horas": 6,
+      "descricao": "Levantamento dos fluxos ...",
+      "evidencias": ["Google Agenda 08/07 14h-17h: Reunião de diagnóstico com o cliente", "E-mail 09/07: envio do mapa de processos"]
+    },
+    {
+      "titulo": "Reunião de alinhamento",
+      "horas": 10,
+      "descricao": "Reunião com a equipe ...",
+      "evidencias": ["Google Agenda 22/07 09h-11h"]
+    }
+  ],
+  "outras_demandas": ""
+}
