@@ -1,0 +1,164 @@
+{
+ "id": "Foh4eRfzdH8HRBqK",
+ "name": "ATOM · REC · Vigia",
+ "nodes": [
+  {
+   "name": "Nota",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -40,
+    -360
+   ],
+   "parameters": {
+    "content": "## ATOM · REC · Vigia\n\nRecebe o erro de qualquer workflow ATOM · REC ·, grava em atom_rec.evento (só nome do workflow, nó, execução e começo da mensagem) e alerta o número interno de atom_rec.config.numero_alertas, no máximo 5 vezes em 10 minutos. Gerado por hsadv/n8n/atom/montar_rec.py.",
+    "height": 260,
+    "width": 520,
+    "color": 5
+   },
+   "id": "e4c748a1-1edf-481a-b286-3957742f6f5f"
+  },
+  {
+   "name": "Erro",
+   "type": "n8n-nodes-base.errorTrigger",
+   "typeVersion": 1,
+   "position": [
+    240,
+    0
+   ],
+   "parameters": {},
+   "id": "72e4378b-353d-4750-a147-72998ff675b1"
+  },
+  {
+   "name": "Registrar o erro",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    480,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with e as (\n  insert into atom_rec.evento (tipo, detalhe)\n  values ('erro', jsonb_build_object('workflow', $1, 'no', $2, 'execucao', $3, 'mensagem', left($4, 120)))\n  returning 1\n)\nselect (select valor #>> '{}' from atom_rec.config where chave = 'numero_alertas') as numero,\n       (select valor #>> '{}' from atom_rec.config where chave = 'instancia_evolution') as instancia,\n       (select count(*) from atom_rec.evento where tipo = 'erro' and criado_em > now() - interval '10 minutes') as recentes,\n       (select count(*) from e) as gravado;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ String(($json.workflow || {}).name || ''), String(($json.execution || {}).lastNodeExecuted || ''), String(($json.execution || {}).id || ''), String((($json.execution || {}).error || {}).message || '') ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "3de9e1eb-1559-409d-85b4-bf2e1fd6f382"
+  },
+  {
+   "name": "Alertar?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    720,
+    0
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "c1",
+       "leftValue": "={{ !!$json.numero && Number($json.recentes) <= 5 }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "980d44b6-95fe-46a8-a774-26cd1f42fa35"
+  },
+  {
+   "name": "Alertar",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "onError": "continueRegularOutput",
+   "position": [
+    960,
+    0
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "={{ \"http://34.39.208.18/message/sendText/\" + encodeURIComponent($json.instancia || \"Hostins Schramm\") }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ number: $json.numero, text: 'ATOM · Recepção: erro no workflow ' + $('Erro').first().json.workflow.name + ', nó ' + ($('Erro').first().json.execution.lastNodeExecuted || '?') + ', execução ' + ($('Erro').first().json.execution.id || '?') + '. Conversas afetadas ficam com a equipe.' }) }}",
+    "options": {
+     "timeout": 20000
+    }
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "crFgdsmhFOYX1gUY",
+     "name": "Evolution API - HSADV"
+    }
+   },
+   "id": "164f8c83-43db-43d9-8b1a-175c817e605d"
+  }
+ ],
+ "connections": {
+  "Erro": {
+   "main": [
+    [
+     {
+      "node": "Registrar o erro",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Registrar o erro": {
+   "main": [
+    [
+     {
+      "node": "Alertar?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Alertar?": {
+   "main": [
+    [
+     {
+      "node": "Alertar",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "saveManualExecutions": false,
+  "saveDataErrorExecution": "all",
+  "saveDataSuccessExecution": "none",
+  "executionTimeout": 60,
+  "timezone": "America/Sao_Paulo",
+  "executionOrder": "v1",
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}

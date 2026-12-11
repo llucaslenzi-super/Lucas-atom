@@ -1,0 +1,149 @@
+{
+ "id": "n6pzIxECA9bSJzGI",
+ "name": "ATOM · REC · Auditoria",
+ "nodes": [
+  {
+   "name": "Nota",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -40,
+    -360
+   ],
+   "parameters": {
+    "content": "## ATOM · REC · Auditoria\n\nWebhook com segredo (x-atom-token). Só consultas fixas de leitura, pelo usuário do agente: ?consulta=geral ou ?consulta=contato&telefone=… (usada pelos testes com números fictícios). Devolve números e marcas, sem telefone. Gerado por hsadv/n8n/atom/montar_rec.py.",
+    "height": 260,
+    "width": 520,
+    "color": 5
+   },
+   "id": "0ceb5bad-b9e3-4b7b-bc35-3f581d9c2cf3"
+  },
+  {
+   "name": "Pedido",
+   "webhookId": "d5e3f4a6-8c9d-4e0f-9a21-3c4d5e6f7081",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    240,
+    0
+   ],
+   "parameters": {
+    "httpMethod": "GET",
+    "path": "atom-rec-auditoria",
+    "authentication": "headerAuth",
+    "responseMode": "lastNode",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "2knghIZx2ZQ5RkQt",
+     "name": "ATOM · REC · Auditoria · Token"
+    }
+   },
+   "id": "a71a03ad-ae62-456e-b217-b9fe0daf9e94"
+  },
+  {
+   "name": "Consulta",
+   "type": "n8n-nodes-base.switch",
+   "typeVersion": 3.2,
+   "position": [
+    480,
+    0
+   ],
+   "parameters": {
+    "mode": "expression",
+    "numberOutputs": 2,
+    "output": "={{ [\"geral\", \"contato\"].indexOf($json.query.consulta) }}"
+   },
+   "id": "77ad81e0-ca79-4500-90a1-8486ce8c4160"
+  },
+  {
+   "name": "Geral",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    720,
+    -100
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select jsonb_build_object(\n  'gasto_mes_brl', (select coalesce(sum(custo_estimado_brl), 0) from recepcao.turno\n                     where iniciado_em >= (date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')),\n  'config', (select jsonb_object_agg(chave, valor) from atom_rec.config where chave <> 'numero_alertas'),\n  'numeros_liberados', (select count(*) from atom_rec.numero_liberado where ativo),\n  'envios_24h', (select coalesce(jsonb_object_agg(situacao, n), '{}'::jsonb) from (\n                  select situacao, count(*) n from atom_rec.envio where criado_em > now() - interval '24 hours' group by 1) x),\n  'eventos_24h', (select coalesce(jsonb_object_agg(tipo, n), '{}'::jsonb) from (\n                  select tipo, count(*) n from atom_rec.evento where criado_em > now() - interval '24 hours' group by 1) x),\n  'sessoes_wa_abertas', (select count(*) from recepcao.sessao where conversa_externa like 'wa-%' and encerrada_em is null),\n  'sessoes_wa_fora_da_lista', (select count(*) from recepcao.sessao s join atom_rec.contato c on c.contato_externo = s.contato_externo\n                  where s.conversa_externa like 'wa-%' and s.encerrada_em is null\n                    and not exists (select 1 from atom_rec.numero_liberado n where n.telefone = c.telefone and n.ativo)),\n  'pendentes_wa_15min', (select count(*) from recepcao.mensagem m join recepcao.sessao s on s.id = m.sessao_id\n                  where s.conversa_externa like 'wa-%' and not s.atribuida_a_humano and m.direcao = 'recebida'\n                    and m.processada_em is null and m.conteudo is not null and m.criada_em < now() - interval '15 minutes'),\n  'resumos_com_padrao_sensivel', (select count(*) from atom_rec.memoria_sessao\n                  where resumo ~ '[0-9]{3}\\.?[0-9]{3}\\.?[0-9]{3}-?[0-9]{2}' or resumo ~ '[0-9]{2}/[0-9]{2}/[0-9]{2,4}'),\n  'despachos', (select coalesce(jsonb_object_agg(situacao, n), '{}'::jsonb) from (\n                  select situacao, count(*) n from atom_rec.despacho group by 1) x),\n  'erros_24h', (select count(*) from atom_rec.evento where tipo = 'erro' and criado_em > now() - interval '24 hours')\n) as r;",
+    "options": {
+     "connectionTimeout": 20
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "42c7691e-1410-4084-9de3-c52a54a39321"
+  },
+  {
+   "name": "Contato",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    720,
+    100
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with c as (select contato_externo from atom_rec.contato where telefone = $1),\ns as (select * from recepcao.sessao where contato_externo = (select contato_externo from c))\nselect jsonb_build_object(\n  'contato', (select contato_externo from c),\n  'sessoes', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'conversa', left(conversa_externa, 9),\n               'humano', atribuida_a_humano, 'encerrada', encerrada_em is not null) order by id), '[]'::jsonb) from s),\n  'recebidas', (select count(*) from recepcao.mensagem where sessao_id in (select id from s) and direcao = 'recebida'),\n  'recebidas_pendentes', (select count(*) from recepcao.mensagem where sessao_id in (select id from s)\n                            and direcao = 'recebida' and processada_em is null),\n  'recebidas_midia', (select count(*) from recepcao.mensagem where sessao_id in (select id from s) and midia_externa is not null),\n  'enviadas_agente', (select count(*) from recepcao.mensagem where sessao_id in (select id from s) and direcao = 'enviada'),\n  'turnos', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'resultado', t.resultado, 'simuladas', t.ferramentas_simuladas,\n               'custo', t.custo_estimado_brl) order by t.id), '[]'::jsonb) from recepcao.turno t where t.sessao_id in (select id from s)),\n  'envios', (select coalesce(jsonb_agg(jsonb_build_object('tipo', tipo, 'parte', parte, 'situacao', situacao,\n               'texto', left(conteudo, 60)) order by id), '[]'::jsonb)\n               from atom_rec.envio where contato_externo = (select contato_externo from c)),\n  'eventos', (select coalesce(jsonb_agg(jsonb_build_object('tipo', tipo, 'detalhe', detalhe) order by id), '[]'::jsonb)\n               from atom_rec.evento where contato_externo = (select contato_externo from c)),\n  'alertas_10min', (select count(*) from atom_rec.envio where contato_externo = 'interno' and criado_em > now() - interval '10 minutes'),\n  'eventos_sem_contato_10min', (select coalesce(jsonb_object_agg(tipo, n), '{}'::jsonb) from (\n               select tipo, count(*) n from atom_rec.evento where contato_externo is null\n                  and criado_em > now() - interval '10 minutes' group by tipo) x)\n) as r;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ String($json.query.telefone || '').replace(/\\D/g, '') ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "b5e048bc-6d2c-451e-b7e4-407558f525fd"
+  }
+ ],
+ "connections": {
+  "Pedido": {
+   "main": [
+    [
+     {
+      "node": "Consulta",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Consulta": {
+   "main": [
+    [
+     {
+      "node": "Geral",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Contato",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "saveManualExecutions": false,
+  "saveDataErrorExecution": "all",
+  "saveDataSuccessExecution": "none",
+  "executionTimeout": 60,
+  "errorWorkflow": "Foh4eRfzdH8HRBqK",
+  "timezone": "America/Sao_Paulo",
+  "executionOrder": "v1",
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}

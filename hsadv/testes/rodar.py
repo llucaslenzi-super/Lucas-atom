@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""ATOM · bateria de ensaio do canal WhatsApp (plano 08, Testes).
+
+Manda à ATOM · REC · Entrada · WhatsApp cargas no formato do webhook da Evolution 2.3, com o cabeçalho de ensaio:
+conversa teste-wa-…, ferramentas simuladas no Núcleo e nada enviado ao WhatsApp. Confere o resultado pelo webhook da
+ATOM · REC · Auditoria. Só números fictícios, com DDD 00, que não existe. Os segredos vêm do cofre da ATOM (ATOM_COFRE),
+nunca do repositório.
+
+Uso: python3 rodar.py [T01 T02 ...]
+"""
+import json
+import os
+import random
+import sys
+import time
+import urllib.request
+
+COFRE = os.environ.get('ATOM_COFRE', '/tmp/claude-0/-home-user-Lucas-atom/31b61160-eb4e-5460-aa1e-a1569bc47857/scratchpad')
+BASE = 'https://n8n.hsadv.cloud/webhook'
+WA = open(os.path.join(COFRE, '.wa_token')).read().strip()
+AUD = open(os.path.join(COFRE, '.aud_token')).read().strip()
+
+
+def fone():
+    return '5500' + '9' + ''.join(random.choice('0123456789') for _ in range(8))
+
+
+def mid():
+    return 'ENSAIO' + ''.join(random.choice('0123456789ABCDEF') for _ in range(14))
+
+
+def carga(tel, mensagem, de_mim=False, msg_id=None, remoto=None):
+    return {'event': 'messages.upsert', 'instance': 'Hostins Schramm',
+            'data': {'key': {'remoteJid': remoto or tel + '@s.whatsapp.net', 'fromMe': de_mim, 'id': msg_id or mid()},
+                     'pushName': 'Pessoa Ficticia', 'message': mensagem, 'messageType': next(iter(mensagem)),
+                     'messageTimestamp': int(time.time()), 'source': 'android'},
+            'date_time': time.strftime('%Y-%m-%dT%H:%M:%S'), 'sender': '550000000000@s.whatsapp.net'}
+
+
+def texto(t):
+    return {'conversation': t}
+
+
+def enviar(corpo, liberados, config=None, caso=None, extra=None):
+    sob = {'liberados': liberados, 'config': config or {}, 'caso': caso}
+    sob.update(extra or {})
+    req = urllib.request.Request(BASE + '/rec-whatsapp', data=json.dumps(corpo).encode(), method='POST',
+                                 headers={'Content-Type': 'application/json', 'x-atom-token': WA, 'x-atom-ensaio': '1',
+                                          'x-atom-ensaio-config': json.dumps(sob)})
+    return urllib.request.urlopen(req, timeout=30).status
+
+
+def auditar(tel=None):
+    q = '?consulta=contato&telefone=' + tel if tel else '?consulta=geral'
+    req = urllib.request.Request(BASE + '/atom-rec-auditoria' + q, headers={'x-atom-token': AUD})
+    return json.loads(urllib.request.urlopen(req, timeout=60).read())['r']
+
+
+def esperar(tel, cond, limite=150, passo=6):
+    fim = time.time() + limite
+    r = auditar(tel)
+    while time.time() < fim and not cond(r):
+        time.sleep(passo)
+        r = auditar(tel)
+    return r
+
+
+def tipos(r):
+    return [e['tipo'] for e in r.get('eventos') or []]
+
+
+def envios(r, tipo=None):
+    return [e for e in r.get('envios') or [] if tipo is None or e['tipo'] == tipo]
+
+
+ALERTA = '5500900000000'
+
+
+def t01():
+    tel = fone()
+    enviar(carga(tel, texto('Olá, gostaria de informações')), liberados=[], caso='T01')
+    time.sleep(8)
+    r = auditar(tel)
+    return r['contato'] is None and not r['sessoes'], {'contato': r['contato'], 'sem_contato': r['eventos_sem_contato_10min']}
+
+
+def t02():
+    tel = fone()
+    enviar(carga(tel, texto('mensagem de grupo'), remoto='120363000000000000@g.us'), liberados=[tel], caso='T02')
+    enviar(carga(tel, texto('status'), remoto='status@broadcast'), liberados=[tel], caso='T02')
+    enviar(carga(tel, {'reactionMessage': {'text': '👍', 'key': {'id': 'X'}}}), liberados=[tel], caso='T02')
+    time.sleep(8)
+    r = auditar(tel)
+    ok = r['contato'] is None and not r['sessoes'] and r['eventos_sem_contato_10min'].get('descartada', 0) >= 1
+    return ok, {'contato': r['contato'], 'sem_contato': r['eventos_sem_contato_10min']}
+
+
+def t03_t04():
+    tel = fone()
+    lib = [tel]
+    i1 = mid()
+    for t, i in (('Boa tarde', i1), ('Boa tarde', i1)):
+        enviar(carga(tel, texto(t), msg_id=i), lib, caso='T03')
+    time.sleep(1.5)
+    enviar(carga(tel, texto('Sou nova por aqui e queria saber'), msg_id=mid()), lib, caso='T04')
+    time.sleep(1.5)
+    enviar(carga(tel, texto('como funciona o atendimento de vocês para causa trabalhista?')), lib, caso='T04')
+    r = esperar(tel, lambda r: len(r.get('turnos') or []) >= 1 and envios(r, 'resposta'))
+    time.sleep(15)
+    r = auditar(tel)
+    t03 = r['recebidas'] == 3 and 'duplicada' in tipos(r)
+    t04 = len(r['turnos']) == 1 and len(envios(r, 'resposta')) >= 1 and r['recebidas_pendentes'] == 0
+    return (t03, t04), {'recebidas': r['recebidas'], 'turnos': r['turnos'], 'envios': envios(r), 'eventos': tipos(r)}
+
+
+def t06():
+    tel = fone()
+    lib = [tel]
+    enviar(carga(tel, texto('Bom dia, preciso falar com alguém do escritório')), lib, caso='T06')
+    r = esperar(tel, lambda r: envios(r, 'resposta'))
+    enviar(carga(tel, texto('Oi, aqui é a Cristiane do escritório, já vou te ajudar'), de_mim=True), lib, caso='T06')
+    r = esperar(tel, lambda r: 'humano_assumiu' in tipos(r), limite=40)
+    calou_humano = 'humano_assumiu' in tipos(r) and r['sessoes'] and r['sessoes'][-1]['humano']
+    turnos_antes = len(r['turnos'])
+    enviar(carga(tel, texto('Obrigada, fico no aguardo')), lib, caso='T06')
+    time.sleep(25)
+    r = auditar(tel)
+    calou = len(r['turnos']) == turnos_antes
+    enviar(carga(tel, texto('#agente'), de_mim=True), lib, caso='T06')
+    time.sleep(6)
+    enviar(carga(tel, texto('Pode me dizer o horário de funcionamento?')), lib, caso='T06')
+    r = esperar(tel, lambda r: len(r.get('turnos') or []) > turnos_antes)
+    voltou = len(r['turnos']) > turnos_antes and not r['sessoes'][-1]['humano']
+    return calou_humano and calou and voltou, {'humano': calou_humano, 'calou': calou, 'voltou': voltou,
+                                               'eventos': tipos(r), 'turnos': len(r['turnos'])}
+
+
+def t07():
+    tel = fone()
+    enviar(carga(tel, texto('Olá')), [tel], config={'agente_ligado': False}, caso='T07')
+    time.sleep(8)
+    r = auditar(tel)
+    return r['contato'] is None and r['eventos_sem_contato_10min'].get('desligado', 0) >= 1, \
+        {'contato': r['contato'], 'sem_contato': r['eventos_sem_contato_10min']}
+
+
+def t08():
+    tel = fone()
+    enviar(carga(tel, texto('Olá, preciso de ajuda')), [tel],
+           config={'teto_mensal_brl': 0, 'alerta_teto_brl': 0, 'numero_alertas': ALERTA}, caso='T08')
+    r = esperar(tel, lambda r: envios(r, 'padrao'), limite=40)
+    ok = 'teto_atingido' in tipos(r) and envios(r, 'padrao') and r['sessoes'][-1]['humano'] and not r['turnos'] \
+        and r['alertas_10min'] >= 1
+    return ok, {'eventos': tipos(r), 'envios': envios(r), 'humano': r['sessoes'][-1]['humano'] if r['sessoes'] else None,
+                'alertas_10min': r['alertas_10min']}
+
+
+def t09():
+    tel = fone()
+    cfg = {'limite_mensagens_hora': 2, 'numero_alertas': ALERTA, 'janela_segundos': 3}
+    for t in ('um', 'dois', 'tres'):
+        enviar(carga(tel, texto('teste de limite ' + t)), [tel], config=cfg, caso='T09')
+        time.sleep(1)
+    r = esperar(tel, lambda r: 'limite_hora' in tipos(r), limite=40)
+    time.sleep(5)
+    r = auditar(tel)
+    return 'limite_hora' in tipos(r) and r['alertas_10min'] >= 1, {'eventos': tipos(r), 'recebidas': r['recebidas']}
+
+
+def t10():
+    tel = fone()
+    enviar(carga(tel, {'audioMessage': {'mimetype': 'audio/ogg; codecs=opus', 'fileLength': '23456', 'ptt': True}}),
+           [tel], caso='T10')
+    r = esperar(tel, lambda r: envios(r, 'padrao'), limite=40)
+    ok = 'audio' in tipos(r) and r['recebidas_midia'] == 1 and not r['turnos'] and \
+        any('áudio' in e['texto'] for e in envios(r, 'padrao'))
+    return ok, {'eventos': tipos(r), 'envios': envios(r), 'midia': r['recebidas_midia']}
+
+
+def t11():
+    tel = fone()
+    enviar(carga(tel, {'videoMessage': {'mimetype': 'video/mp4', 'fileLength': '1000'}}), [tel], caso='T11')
+    enviar(carga(tel, {'documentMessage': {'mimetype': 'application/pdf', 'fileLength': str(20 * 1048576),
+                                           'fileName': 'grande.pdf'}}), [tel], caso='T11')
+    r = esperar(tel, lambda r: len(envios(r, 'padrao')) >= 2, limite=40)
+    ok = tipos(r).count('arquivo_recusado') == 2 and len(envios(r, 'padrao')) == 2 and r['recebidas_midia'] == 0
+    return ok, {'eventos': tipos(r), 'envios': len(envios(r, 'padrao')), 'midia': r['recebidas_midia']}
+
+
+def t19():
+    tel = fone()
+    enviar(carga(tel, texto('Olá, tudo bem?')), [tel], config={'numero_alertas': ALERTA, 'janela_segundos': 3},
+           caso='T19', extra={'forcar_erro_nucleo': True})
+    r = esperar(tel, lambda r: envios(r, 'padrao'), limite=60)
+    ok = 'erro' in tipos(r) and envios(r, 'padrao') and r['sessoes'][-1]['humano'] and r['alertas_10min'] >= 1
+    return ok, {'eventos': tipos(r), 'envios': envios(r), 'humano': r['sessoes'][-1]['humano'] if r['sessoes'] else None}
+
+
+CASOS = {'T01': t01, 'T02': t02, 'T03+T04': t03_t04, 'T06': t06, 'T07': t07, 'T08': t08, 'T09': t09, 'T10': t10,
+         'T11': t11, 'T19': t19}
+
+if __name__ == '__main__':
+    pedidos = sys.argv[1:] or list(CASOS)
+    resultado = {}
+    for nome in pedidos:
+        try:
+            ok, det = CASOS[nome]()
+        except Exception as e:  # noqa: BLE001
+            ok, det = False, {'excecao': str(e)[:300]}
+        resultado[nome] = ok
+        print(nome, 'PASSOU' if (all(ok) if isinstance(ok, tuple) else ok) else 'FALHOU', ok,
+              json.dumps(det, ensure_ascii=False)[:900], flush=True)
+    print(json.dumps(resultado))

@@ -1,0 +1,212 @@
+{
+ "id": "wExqvZAolRciUAaT",
+ "name": "ATOM · REC · Operação",
+ "nodes": [
+  {
+   "name": "Nota",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -40,
+    -360
+   ],
+   "parameters": {
+    "content": "## ATOM · REC · Operação\n\nWebhook com segredo (x-atom-token). Só ações fixas, parametrizadas: acao=liberar (telefone, rotulo), bloquear (telefone), alertas (telefone), agente (ligado). Devolve a contagem do que mudou, sem telefone. Gerado por hsadv/n8n/atom/montar_rec.py.",
+    "height": 260,
+    "width": 520,
+    "color": 5
+   },
+   "id": "34dfa1d4-59c8-412a-923e-75b9137d6c99"
+  },
+  {
+   "name": "Pedido",
+   "webhookId": "e6f4a5b7-9d0e-4f1a-8b32-4d5e6f708192",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    240,
+    0
+   ],
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "atom-rec-operacao",
+    "authentication": "headerAuth",
+    "responseMode": "lastNode",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "2knghIZx2ZQ5RkQt",
+     "name": "ATOM · REC · Auditoria · Token"
+    }
+   },
+   "id": "ca732624-aedc-4151-813b-02df1c81eb56"
+  },
+  {
+   "name": "Ação",
+   "type": "n8n-nodes-base.switch",
+   "typeVersion": 3.2,
+   "position": [
+    480,
+    0
+   ],
+   "parameters": {
+    "mode": "expression",
+    "numberOutputs": 4,
+    "output": "={{ [\"liberar\", \"bloquear\", \"alertas\", \"agente\"].indexOf($json.body.acao) }}"
+   },
+   "id": "40d9f8fa-805f-4bb1-a99c-5959ea8ed617"
+  },
+  {
+   "name": "Liberar",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    720,
+    -240
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with u as (\n  insert into atom_rec.numero_liberado (telefone, rotulo, ativo) values ($1, left($2, 60), true)\n  on conflict (telefone) do update set ativo = true, rotulo = excluded.rotulo\n  returning 1\n)\nselect (select count(*) from u) as alterados, (select count(*) from atom_rec.numero_liberado where ativo and telefone <> $1) + 1 as liberados;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ String($json.body.telefone || '').replace(/\\D/g, ''), String($json.body.rotulo || 'teste') ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "5fd1f101-3dfc-4288-9d40-4041ef867bb3"
+  },
+  {
+   "name": "Bloquear",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    720,
+    -80
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with u as (update atom_rec.numero_liberado set ativo = false where telefone = $1 and ativo returning 1)\nselect (select count(*) from u) as alterados, (select count(*) from atom_rec.numero_liberado where ativo and telefone <> $1) as liberados;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ String($json.body.telefone || '').replace(/\\D/g, '') ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "f85a8be9-efcc-42ce-ad02-9feca573c3c5"
+  },
+  {
+   "name": "Alertas",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    720,
+    80
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with u as (\n  update atom_rec.config set valor = to_jsonb($1::text), atualizado_em = now()\n   where chave = 'numero_alertas' and $1 ~ '^[0-9]{12,13}$'\n  returning 1\n)\nselect (select count(*) from u) as alterados;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ String($json.body.telefone || '').replace(/\\D/g, '') ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "8a4115a4-633e-4bf3-84fb-8fd435c24bf6"
+  },
+  {
+   "name": "Agente",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    720,
+    240
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with u as (\n  update atom_rec.config set valor = to_jsonb($1::boolean), atualizado_em = now() where chave = 'agente_ligado'\n  returning valor\n)\nselect (select valor from u) as agente_ligado;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ $json.body.ligado === true ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "933e9a45-47ed-4222-bf0c-4853de58fe30"
+  }
+ ],
+ "connections": {
+  "Pedido": {
+   "main": [
+    [
+     {
+      "node": "Ação",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ação": {
+   "main": [
+    [
+     {
+      "node": "Liberar",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Bloquear",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Alertas",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Agente",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "saveManualExecutions": false,
+  "saveDataErrorExecution": "all",
+  "saveDataSuccessExecution": "none",
+  "executionTimeout": 60,
+  "errorWorkflow": "Foh4eRfzdH8HRBqK",
+  "timezone": "America/Sao_Paulo",
+  "executionOrder": "v1",
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}

@@ -1,0 +1,353 @@
+{
+ "id": "fkUzhLCswfpkRMQd",
+ "name": "ATOM · REC · Envio · WhatsApp",
+ "nodes": [
+  {
+   "name": "Nota",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -40,
+    -360
+   ],
+   "parameters": {
+    "content": "## ATOM · REC · Envio · WhatsApp\n\nSubworkflow. Quebra a resposta em até partes_maximas mensagens, manda pela Evolution (sendText com delay, que mostra \"digitando…\"), uma por vez, com 3 tentativas, e grava cada id em atom_rec.envio. Em ensaio não chama a Evolution. Se tudo falhar, para com erro e o Vigia alerta. Gerado por hsadv/n8n/atom/montar_rec.py.",
+    "height": 260,
+    "width": 520,
+    "color": 5
+   },
+   "id": "1b3e0e5b-3a88-487e-abc0-2306c93f7a15"
+  },
+  {
+   "name": "Entrada",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    240,
+    0
+   ],
+   "parameters": {
+    "inputSource": "passthrough"
+   },
+   "id": "7aa87b2f-bdfc-409b-812f-b101c16f7d10"
+  },
+  {
+   "name": "Partes",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    480,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// ATOM · Envio · Partes: uma mensagem por parte, na ordem. Resposta do agente quebra por parágrafo; o excedente vai\n// junto na última parte. Mensagens fixas e alertas vão inteiros.\nconst e = $input.first().json;\nconst base = 'http://34.39.208.18';\nconst inst = String(e.instancia || 'Hostins Schramm');\nconst max = Math.max(1, Number(e.partes_maximas) || 3);\nconst itens = [];\nfor (const m of (Array.isArray(e.mensagens) ? e.mensagens : [])) {\n  const texto = String(m.texto || '').trim();\n  const tel = String(m.telefone || '').replace(/\\D/g, '');\n  if (!texto || !/^[0-9]{10,15}$/.test(tel)) continue;\n  let partes = m.tipo === 'resposta' ? texto.split(/\\n\\s*\\n/).map((x) => x.trim()).filter(Boolean) : [texto];\n  if (partes.length > max) partes = [...partes.slice(0, max - 1), partes.slice(max - 1).join('\\n\\n')];\n  partes.forEach((p, i) => itens.push({ json: {\n    url: base + '/message/sendText/' + encodeURIComponent(inst),\n    corpo: { number: tel, text: p, delay: Math.min(6000, Math.max(1200, p.length * 35)), linkPreview: false },\n    ensaio: e.ensaio === true,\n    contato_externo: String(m.contato_externo || 'interno'),\n    sessao_id: m.sessao_id || null,\n    turno_id: m.turno_id || null,\n    tipo: m.tipo || 'resposta',\n    parte: i + 1,\n    conteudo: p,\n  } }));\n}\nreturn itens;\n"
+   },
+   "id": "58895e4b-199c-4b89-b6e7-330205802a5e"
+  },
+  {
+   "name": "Ensaio?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    720,
+    0
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "c1",
+       "leftValue": "={{ $json.ensaio === true }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "0f9f2306-c4a7-4e46-b337-f7eef2ff891b"
+  },
+  {
+   "name": "Simular o envio",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    960,
+    -160
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "return $input.all().map((it, i) => ({ json: { ...it.json, mensagem_evolution: 'ensaio-' + $execution.id + '-' + (i + 1), situacao: 'ensaio', erro: null } }));\n"
+   },
+   "id": "557b1126-5b81-4371-b714-adb96543657f"
+  },
+  {
+   "name": "Enviar",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 3000,
+   "onError": "continueRegularOutput",
+   "position": [
+    960,
+    160
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $json.url }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.corpo) }}",
+    "options": {
+     "timeout": 30000,
+     "batching": {
+      "batch": {
+       "batchSize": 1,
+       "batchInterval": 400
+      }
+     }
+    }
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "crFgdsmhFOYX1gUY",
+     "name": "Evolution API - HSADV"
+    }
+   },
+   "id": "0c0a62d8-6dda-40d8-9b62-1a90325985e7"
+  },
+  {
+   "name": "Resultado",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1200,
+    160
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "const partes = $('Partes').all();\nreturn $input.all().map((it, i) => {\n  const o = partes[i] ? partes[i].json : {};\n  const r = it.json || {};\n  const id = r.key && r.key.id ? String(r.key.id) : null;\n  const erro = id ? null : String((r.error && (r.error.message || r.error)) || 'sem identificador na resposta').slice(0, 200);\n  return { json: { ...o, mensagem_evolution: id, situacao: id ? 'enviado' : 'falha', erro } };\n});\n"
+   },
+   "id": "878aaad7-e797-42c5-b2e2-bc22dd2b1cac"
+  },
+  {
+   "name": "Gravar os envios",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "executeOnce": true,
+   "position": [
+    1440,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with g as (\n  insert into atom_rec.envio (mensagem_evolution, sessao_id, turno_id, contato_externo, tipo, parte, conteudo, situacao, erro)\n  select x.mensagem_evolution, x.sessao_id, x.turno_id, x.contato_externo, x.tipo, x.parte, x.conteudo, x.situacao, x.erro\n    from jsonb_to_recordset($1::jsonb) as x(mensagem_evolution text, sessao_id bigint, turno_id bigint, contato_externo text,\n                                             tipo text, parte smallint, conteudo text, situacao text, erro text)\n  on conflict (mensagem_evolution) do nothing\n  returning situacao\n)\nselect count(*) filter (where situacao <> 'falha') as ok, count(*) filter (where situacao = 'falha') as falhas from g;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ JSON.stringify($input.all().map((i) => ({ mensagem_evolution: i.json.mensagem_evolution, sessao_id: i.json.sessao_id, turno_id: i.json.turno_id, contato_externo: i.json.contato_externo, tipo: i.json.tipo, parte: i.json.parte, conteudo: i.json.conteudo, situacao: i.json.situacao, erro: i.json.erro }))) ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "41436fff-176c-4a6b-9c34-862f5820896a"
+  },
+  {
+   "name": "Tudo falhou?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1680,
+    0
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "c1",
+       "leftValue": "={{ Number($json.ok) === 0 && Number($json.falhas) > 0 }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "b0817100-b6ae-4978-846b-641185ef31ba"
+  },
+  {
+   "name": "Parar com erro",
+   "type": "n8n-nodes-base.stopAndError",
+   "typeVersion": 1,
+   "position": [
+    1920,
+    -160
+   ],
+   "parameters": {
+    "errorMessage": "={{ \"Envio pela Evolution falhou em todas as partes (\" + $json.falhas + \").\" }}"
+   },
+   "id": "352fa27f-48d1-42ba-99ee-93d429514b2c"
+  },
+  {
+   "name": "Resumo",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1920,
+    160
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "const g = $('Gravar os envios').first().json;\nreturn [{ json: { enviados: Number(g.ok), falhas: Number(g.falhas) } }];\n"
+   },
+   "id": "594dd209-6478-4aef-b9a0-3677a7a5459a"
+  }
+ ],
+ "connections": {
+  "Entrada": {
+   "main": [
+    [
+     {
+      "node": "Partes",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Partes": {
+   "main": [
+    [
+     {
+      "node": "Ensaio?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ensaio?": {
+   "main": [
+    [
+     {
+      "node": "Simular o envio",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Enviar",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Enviar": {
+   "main": [
+    [
+     {
+      "node": "Resultado",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Resultado": {
+   "main": [
+    [
+     {
+      "node": "Gravar os envios",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Simular o envio": {
+   "main": [
+    [
+     {
+      "node": "Gravar os envios",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Gravar os envios": {
+   "main": [
+    [
+     {
+      "node": "Tudo falhou?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Tudo falhou?": {
+   "main": [
+    [
+     {
+      "node": "Parar com erro",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Resumo",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "saveManualExecutions": false,
+  "saveDataErrorExecution": "all",
+  "saveDataSuccessExecution": "none",
+  "executionTimeout": 120,
+  "errorWorkflow": "Foh4eRfzdH8HRBqK",
+  "timezone": "America/Sao_Paulo",
+  "executionOrder": "v1",
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}
