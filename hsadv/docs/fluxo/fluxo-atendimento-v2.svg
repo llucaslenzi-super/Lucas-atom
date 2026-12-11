@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1640" font-family="-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="#8b8b8b" stroke-width="1.6"/></marker></defs>
+<rect width="1080" height="1640" fill="#f7f7f5"/>
+<rect x="380" y="30" width="318" height="62" rx="10" fill="#f0eee9" stroke="#b5b1a8" stroke-width="1.5"/>
+<text x="539.0" y="61.0" fill="#3d3a35" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Cliente inicia contato</text>
+<rect x="340" y="125" width="398" height="62" rx="10" fill="#f0eee9" stroke="#b5b1a8" stroke-width="1.5"/>
+<text x="539.0" y="156.0" fill="#3d3a35" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Informa: atendimento virtual</text>
+<rect x="403" y="220" width="272" height="76" rx="10" fill="#faeedd" stroke="#a0661f" stroke-width="1.5"/>
+<text x="539.0" y="258.0" fill="#6b4110" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Já é cliente?</text>
+<path d="M539,92 L539,125" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<path d="M539,187 L539,220" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<path d="M475,296 L475,348 L292,348 L292,395" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<text x="395" y="332" fill="#444" font-size="16" text-anchor="middle" dominant-baseline="central">Sim</text>
+<path d="M600,296 L600,348 L795,348 L795,505" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<text x="690" y="332" fill="#444" font-size="16" text-anchor="middle" dominant-baseline="central">Não</text>
+<path d="M675,258 L1040,258 L1040,1512 L892,1512" fill="none" stroke="#8b8b8b" stroke-width="1.6" stroke-dasharray="6 6" marker-end="url(#a)"/>
+<text x="860" y="242" fill="#444" font-size="16" text-anchor="middle" dominant-baseline="central">outro assunto · em qualquer etapa</text>
+<rect x="110" y="395" width="365" height="70" rx="10" fill="#e3f4ee" stroke="#7cc0a5" stroke-width="1.5"/>
+<text x="292.5" y="430.0" fill="#0f5132" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">O que deseja?</text>
+<rect x="110" y="505" width="365" height="62" rx="10" fill="#e3f4ee" stroke="#7cc0a5" stroke-width="1.5"/>
+<text x="292.5" y="536.0" fill="#0f5132" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Consultar processo</text>
+<path d="M292,465 L292,505" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<rect x="110" y="607" width="365" height="80" rx="10" fill="#e3f4ee" stroke="#7cc0a5" stroke-width="1.5"/>
+<text x="292.5" y="636.0" fill="#0f5132" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Validar identidade</text>
+<text x="292.5" y="658.0" fill="#2f7a5c" font-size="15" text-anchor="middle" dominant-baseline="central">nasc. · 3 díg. CPF · nº proc.</text>
+<path d="M292,567 L292,607" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<rect x="110" y="727" width="365" height="62" rx="10" fill="#e3f4ee" stroke="#7cc0a5" stroke-width="1.5"/>
+<text x="292.5" y="758.0" fill="#0f5132" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Ver movimentação</text>
+<path d="M292,687 L292,727" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<rect x="110" y="840" width="365" height="62" rx="10" fill="#e3f4ee" stroke="#7cc0a5" stroke-width="1.5"/>
+<text x="292.5" y="871.0" fill="#0f5132" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Enviar documentos</text>
+<rect x="110" y="942" width="365" height="62" rx="10" fill="#e3f4ee" stroke="#7cc0a5" stroke-width="1.5"/>
+<text x="292.5" y="973.0" fill="#0f5132" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Abrir tarefa p/ advogado</text>
+<path d="M292,902 L292,942" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<rect x="110" y="1050" width="365" height="62" rx="10" fill="#e3f4ee" stroke="#7cc0a5" stroke-width="1.5"/>
+<text x="292.5" y="1081.0" fill="#0f5132" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Agendar atendimento</text>
+<path d="M292,465 L292,483 L82,483 L82,871 L110,871" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<path d="M292,465 L292,475 L62,475 L62,1081 L110,1081" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<rect x="590" y="505" width="410" height="62" rx="10" fill="#ececfd" stroke="#a4a3e6" stroke-width="1.5"/>
+<text x="795.0" y="536.0" fill="#3c3794" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Explicar o caso</text>
+<rect x="590" y="607" width="410" height="80" rx="10" fill="#ececfd" stroke="#a4a3e6" stroke-width="1.5"/>
+<text x="795.0" y="636.0" fill="#3c3794" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Coletar dados</text>
+<text x="795.0" y="658.0" fill="#5a55b8" font-size="15" text-anchor="middle" dominant-baseline="central">nome · cidade · telefone · parte contrária</text>
+<path d="M795,567 L795,607" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<rect x="590" y="727" width="410" height="62" rx="10" fill="#ececfd" stroke="#a4a3e6" stroke-width="1.5"/>
+<text x="795.0" y="758.0" fill="#3c3794" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Relatar o caso</text>
+<path d="M795,687 L795,727" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<rect x="645" y="830" width="300" height="76" rx="10" fill="#faeedd" stroke="#a0661f" stroke-width="1.5"/>
+<text x="795.0" y="868.0" fill="#6b4110" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Só dúvida ou necessidade?</text>
+<path d="M795,789 L795,830" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<path d="M687,906 L687,960" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<text x="677" y="933" fill="#444" font-size="16" text-anchor="end" dominant-baseline="central">dúvida</text>
+<path d="M902,906 L902,960" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<text x="912" y="933" fill="#444" font-size="16" text-anchor="start" dominant-baseline="central">necessidade</text>
+<rect x="590" y="960" width="195" height="96" rx="10" fill="#ececfd" stroke="#a4a3e6" stroke-width="1.5"/>
+<text x="687.5" y="986.0" fill="#3c3794" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Avisar que a</text>
+<text x="687.5" y="1008.0" fill="#3c3794" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">consulta pode</text>
+<text x="687.5" y="1030.0" fill="#3c3794" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">ser cobrada</text>
+<rect x="805" y="960" width="195" height="62" rx="10" fill="#ececfd" stroke="#a4a3e6" stroke-width="1.5"/>
+<text x="902.5" y="991.0" fill="#3c3794" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Enviar documentos</text>
+<rect x="805" y="1062" width="195" height="96" rx="10" fill="#ececfd" stroke="#a4a3e6" stroke-width="1.5"/>
+<text x="902.5" y="1088.0" fill="#3c3794" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Abrir pasta de</text>
+<text x="902.5" y="1110.0" fill="#3c3794" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">prospecção</text>
+<text x="902.5" y="1132.0" fill="#5a55b8" font-size="15" text-anchor="middle" dominant-baseline="central">docs anexados</text>
+<path d="M902,1022 L902,1062" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<rect x="805" y="1198" width="195" height="62" rx="10" fill="#ececfd" stroke="#a4a3e6" stroke-width="1.5"/>
+<text x="902.5" y="1229.0" fill="#3c3794" font-size="19" font-weight="600" text-anchor="middle" dominant-baseline="central">Tarefa p/ Cristiane</text>
+<path d="M902,1158 L902,1198" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<rect x="40" y="1300" width="975" height="132" rx="14" fill="#fffaea" stroke="#d1a93a" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="60" y="1320" fill="#8a6d17" font-size="16" text-anchor="start" dominant-baseline="central">Agendamento — cliente e não cliente</text>
+<path d="M292,1112 L292,1300" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<path d="M687,1056 L687,1300" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<path d="M902,1260 L902,1300" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<text x="912" y="1280" fill="#444" font-size="16" text-anchor="start" dominant-baseline="central">quer agendar?</text>
+<rect x="70" y="1340" width="260" height="72" rx="10" fill="#fff4d1" stroke="#d1a93a" stroke-width="1.5"/>
+<text x="200.0" y="1376.0" fill="#5f4a0c" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Sugerir data</text>
+<rect x="375" y="1334" width="330" height="84" rx="10" fill="#fff4d1" stroke="#d1a93a" stroke-width="1.5"/>
+<text x="540.0" y="1365.0" fill="#5f4a0c" font-size="19" font-weight="600" text-anchor="middle" dominant-baseline="central">Avisar: é pré-agendamento</text>
+<text x="540.0" y="1387.0" fill="#8a6d17" font-size="15" text-anchor="middle" dominant-baseline="central">local: sala de reuniões</text>
+<rect x="750" y="1340" width="240" height="72" rx="10" fill="#fff4d1" stroke="#d1a93a" stroke-width="1.5"/>
+<text x="870.0" y="1376.0" fill="#5f4a0c" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Equipe valida a data</text>
+<path d="M330,1376 L375,1376" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<path d="M705,1376 L750,1376" fill="none" stroke="#8b8b8b" stroke-width="1.6"  marker-end="url(#a)"/>
+<rect x="190" y="1470" width="702" height="84" rx="10" fill="#fbeae6" stroke="#c0614a" stroke-width="1.5"/>
+<text x="541.0" y="1501.0" fill="#8a2c14" font-size="19" font-weight="500" text-anchor="middle" dominant-baseline="central">Qualquer outra situação</text>
+<text x="541.0" y="1523.0" fill="#a8452c" font-size="15" text-anchor="middle" dominant-baseline="central">Encaminhar para atendente humano</text>
+<rect x="150" y="1590" width="20" height="20" rx="4" fill="#e3f4ee" stroke="#7cc0a5" stroke-width="1.5"/>
+<text x="180" y="1600" fill="#444" font-size="16" text-anchor="start" dominant-baseline="central">Cliente existente</text>
+<rect x="365" y="1590" width="20" height="20" rx="4" fill="#ececfd" stroke="#a4a3e6" stroke-width="1.5"/>
+<text x="395" y="1600" fill="#444" font-size="16" text-anchor="start" dominant-baseline="central">Novo cliente</text>
+<rect x="580" y="1590" width="20" height="20" rx="4" fill="#fff4d1" stroke="#d1a93a" stroke-width="1.5"/>
+<text x="610" y="1600" fill="#444" font-size="16" text-anchor="start" dominant-baseline="central">Ambos</text>
+<rect x="795" y="1590" width="20" height="20" rx="4" fill="#faeedd" stroke="#a0661f" stroke-width="1.5"/>
+<text x="825" y="1600" fill="#444" font-size="16" text-anchor="start" dominant-baseline="central">Decisão</text>
+</svg>

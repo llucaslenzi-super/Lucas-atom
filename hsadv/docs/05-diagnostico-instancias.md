@@ -37,7 +37,7 @@ Os 21 workflows usam o prefixo `REC ·` e são **gerados** pelo repositório `fs
 | Cérebro | `REC · Agente · Núcleo` (28 nós, Claude via Anthropic) | ON |
 | Saída | `REC · Envio · Caixa`, `REC · Ficha · Caixa` | ON |
 | Regras | `REC · Especificação` (lê a especificação no GitHub) | ON |
-| Ferramentas do agente (9) | `verificar_identidade`, `consultar_minhas_pastas`, `consultar_horarios_disponiveis`, `pre_agendar_consulta`, `registrar_triagem`, `registrar_solicitacao`, `registrar_documento`, `transferir_para_humano` | ON (todas chamadas por executeWorkflow) |
+| Ferramentas do agente (8) | `verificar_identidade`, `consultar_minhas_pastas`, `consultar_horarios_disponiveis`, `pre_agendar_consulta`, `registrar_triagem`, `registrar_solicitacao`, `registrar_documento`, `transferir_para_humano` | ON (todas chamadas por executeWorkflow) |
 | Diagnóstico (5) | Agenda, Assinatura, Chatwoot, Credenciais, Instância | OFF (manual) |
 | Teste (3) | Teste · Caixa (`/rec-teste-caixa`), Teste · Conversa (`/rec-teste-conversa`), Teste · Limpeza | OFF |
 
