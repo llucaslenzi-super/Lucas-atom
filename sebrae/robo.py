@@ -114,8 +114,10 @@ class Robo:
 # Preencher depois de gravar as telas (python sebrae.py gravar <sistema>).
 # --------------------------------------------------------------------------
 
-def salesforce_marcar_atendimento(page, contrato: dict, parcela: dict):
-    raise NaoMapeado("Salesforce: marcar o atendimento da parcela")
+def foco_registrar_interacao(page, contrato: dict, parcela: dict, destino: Path) -> Path:
+    """FOCO (Salesforce): registra a interação da parcela e baixa o relatório de
+    interação para `destino` (pasta 3-foco). Devolve o caminho do arquivo baixado."""
+    raise NaoMapeado("FOCO (Salesforce): registrar a interação e baixar o relatório de interação")
 
 
 def sesuite_enviar_relatorio(page, contrato: dict, parcela: dict, arquivos: list[Path]):
