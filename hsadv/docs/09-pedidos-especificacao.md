@@ -27,7 +27,7 @@ Este documento lista o que depende do Dr. Fábio, em ordem de prioridade. Cada i
 
 ## 1. Chaves do Supabase expostas (urgente)
 
-As chaves `sb_publishable_…` e `sb_secret_…` do projeto foram coladas numa conversa de trabalho. A ATOM **não usou nem guardou** nenhuma delas: todo acesso ao banco passa pelas credenciais do n8n.
+As chaves de API do projeto (a "publishable" e a "secret") foram coladas numa conversa de trabalho. A ATOM **não usou nem guardou** nenhuma delas: todo acesso ao banco passa pelas credenciais do n8n.
 
 - **Pedido:** gerar chaves novas no painel do Supabase (Project Settings → API Keys) e revogar as antigas.
 - **Impacto esperado:** nenhum nos workflows, que usam as credenciais Postgres do n8n, e não as chaves da API do Supabase. Vale conferir se algum outro sistema do escritório usa essas chaves.
