@@ -24,7 +24,11 @@ MAPEAR = """
 // Só o que o registro precisa: id, nome, versão, ativo, arquivado e data. Nada do conteúdo dos workflows.
 const lista = ($input.first().json.data || []).map((w) => ({ id: w.id, name: w.name, versionId: w.versionId || null,
   active: w.active === true, isArchived: w.isArchived === true, updatedAt: w.updatedAt || null }));
-return [{ json: { lista } }];"""
+// Patch ATOM 08c no REC · Agente · Núcleo (VPS): conta as marcas; se o Núcleo for gerado de novo, elas somem.
+const nucleo = ($input.first().json.data || []).find((w) => w.id === '6h8pcaxmlHh3wt48');
+const nucleo_marcas = nucleo && Array.isArray(nucleo.nodes)
+  ? nucleo.nodes.reduce((n, x) => n + JSON.stringify(x.parameters || {}).split('ATOM 08c').length - 1, 0) : null;
+return [{ json: { lista, nucleo_marcas } }];"""
 
 
 def ler_workflows(w, base, cred, pos_y):
@@ -53,7 +57,12 @@ def coletor(ids):
          cred=CRED_PG, pos=[960, 240])
     w.cadeia('A cada 5 minutos', 'Coletar')
     w.liga('De hora em hora', 'Listar workflows')
-    w.cadeia('Listar workflows', 'Mapear', 'Registrar workflows')
+    w.no('Conferir o patch do Núcleo', 'n8n-nodes-base.postgres', 2.6, sql("""
+select case when $1::int < 12 then atom_rec.registrar('sistema', 'nucleo_sem_marcas_atom', 'workflow', '6h8pcaxmlHh3wt48',
+                                                       null, null, 'ATOM · REC · Registro · Coletor', $2, 'falha',
+                                                       jsonb_build_object('marcas', $1::int)) end as registro;""",
+         "[ $('Mapear').first().json.nucleo_marcas ?? -1, String($execution.id) ]"), cred=CRED_PG, pos=[1200, 240])
+    w.cadeia('Listar workflows', 'Mapear', 'Registrar workflows', 'Conferir o patch do Núcleo')
     return w.json(ajustes(ids, 120))
 
 

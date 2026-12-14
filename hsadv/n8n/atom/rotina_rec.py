@@ -189,7 +189,9 @@ select jsonb_build_object(
   'agente_ligado', (select (c ->> 'agente_ligado')::boolean from cfg),
   'numeros_liberados', (select count(*) from atom_rec.numero_liberado where ativo),
   'numero_alertas', (select nullif(c ->> 'numero_alertas', '') from cfg),
-  'instancia', (select c ->> 'instancia_evolution' from cfg)
+  'instancia', (select c ->> 'instancia_evolution' from cfg),
+  -- Patch ATOM 08c do Núcleo: o Coletor registra de hora em hora quando as marcas somem.
+  'nucleo_sem_patch', exists (select 1 from atom_rec.registro where acao = 'nucleo_sem_marcas_atom' and em > now() - interval '3 hours')
 ) as r;"""
 
 TEXTO_DIA = r"""
@@ -213,6 +215,7 @@ if (n(r.limite_hora_hoje)) prob.push(n(r.limite_hora_hoje) + ' contato(s) no lim
 if (n(r.conversas_longas)) prob.push(n(r.conversas_longas) + ' conversa(s) longa(s) demais');
 if (r.conexao && r.conexao !== 'open') prob.push('WhatsApp desconectado (' + r.conexao + ')');
 if (r.agente_ligado === false) prob.push('agente DESLIGADO');
+if (r.nucleo_sem_patch === true) prob.push('o Núcleo foi gerado de novo sem as mudanças da ATOM (memória, arquivos e andamento): avisar a ATOM');
 linhas.push(prob.length ? 'Atenção: ' + prob.join('; ') + '.' : 'Sem falhas registradas.');
 if (n(r.arquivos_recusados_hoje)) linhas.push('Áudios ou arquivos recusados: ' + n(r.arquivos_recusados_hoje));
 const texto = linhas.join('\n');

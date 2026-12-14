@@ -426,7 +426,10 @@ with encerradas as (
   returning 1
 )
 select count(*) as encerradas from encerradas;""",
-        "[ $('Classificar').first().json.conversa_externa, Number($json.parametros.inatividade_horas) || 8, $('Classificar').first().json.gravar ]"),
+        "[ $('Classificar').first().json.conversa_externa, "
+        # Ensaio do T12b: encerra antes a conversa teste- aberta, para a próxima fala abrir uma sessão nova.
+        "($('Classificar').first().json.ensaio === true && ($('Ler o evento').first().json.sobrepor || {}).encerrar_sessao === true) "
+        "? 0 : (Number($json.parametros.inatividade_horas) || 8), $('Classificar').first().json.gravar ]"),
          cred=CRED_PG, pos=[xr + 960, -400])
     w.no('Gravar a mensagem', 'n8n-nodes-base.postgres', 2.6, sql("""
 with s as (
@@ -550,6 +553,9 @@ select (select count(*) from u) as passadas;""",
 return [{ json: $('Falha do núcleo').first().json }];"""), pos=[xr + 4320, -300])
     w.no('Envio da falha', 'n8n-nodes-base.executeWorkflow', 1.2, chamar(ids.get('envio', 'pendente')),
          pos=[xr + 4560, -300], alwaysOutputData=True)
+    # Registro de auditoria na hora (o agendamento de 5 min do Coletor fica de reserva). Só fatos, sem texto.
+    w.no('Registrar na hora', 'n8n-nodes-base.postgres', 2.6, sql("select atom_rec.coletar(500) as coletado;"),
+         cred=CRED_PG, pos=[xr + 4800, -400], onError='continueRegularOutput')
     # 1 · humano (eco do envio ou resposta do celular do escritório) e 2 · comando
     ATRIBUIR = """
 with ct as (select atom_rec.contato_id($1, $2, $3, null) as contato),
@@ -615,7 +621,8 @@ insert into atom_rec.evento (tipo, detalhe) values ($1, $2::jsonb) returning id;
     w.liga('Núcleo', 'Falha do núcleo', 1)
     w.cadeia('Preparar a resposta', 'Envio da resposta', 'Mais mensagens?')
     w.liga('Mais mensagens?', 'Preparar o núcleo', 0)
-    w.cadeia('Falha do núcleo', 'Passar à equipe', 'Montar o envio da falha', 'Envio da falha')
+    w.liga('Mais mensagens?', 'Registrar na hora', 1)
+    w.cadeia('Falha do núcleo', 'Passar à equipe', 'Montar o envio da falha', 'Envio da falha', 'Registrar na hora')
     w.liga('Esperar o eco', 'Equipe respondeu')
     return w.json(ajustes(ids, 900))
 

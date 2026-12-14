@@ -1,8 +1,9 @@
 # 09 · Pedidos ao Dr. Fábio (especificação e workflows REC)
 
+Versão 0.2, de 14/12/2026 (plano 08c: itens 3 e 4 feitos pela ATOM no Núcleo, com autorização do Lucas; itens 11 e 12 novos).
 Versão 0.1, de 11/12/2026. Plano 08, etapa E9 (itens 51 a 57) e o que apareceu durante a construção.
 
-O canal WhatsApp da ATOM foi montado **sem editar** os workflows `REC ·` nem a especificação. Tudo o que a ATOM criou fica:
+O canal WhatsApp da ATOM foi montado **sem editar** os workflows `REC ·` nem a especificação. **Exceção desde 14/12/2026:** o `REC · Agente · Núcleo` recebeu mudanças da ATOM (caminho B, autorizado pelo Lucas), descritas no item 3. Tudo o que a ATOM criou fica:
 - nos workflows `ATOM · REC ·` da VPS;
 - no esquema `atom_rec` do banco.
 
@@ -14,14 +15,16 @@ Este documento lista o que depende do Dr. Fábio, em ordem de prioridade. Cada i
 |---|---|---|---|
 | 1 | Trocar as chaves do Supabase que foram expostas | Supabase | Segurança (fazer já) |
 | 2 | Aval da migração `atom_rec` 0004 (data de nascimento complementar) | Banco, visão `recepcao.v_pessoa_interna` | Verificação de identidade de quem não tem nascimento no AutoJur |
-| 3 | Preencher `midias_recebidas` no Núcleo | `REC · Agente · Núcleo` | **Recebimento de documentos**: sem isso o agente não registra arquivo (teste T14) |
-| 4 | Bloco `<memoria_do_contato>` no contexto do turno | `REC · Agente · Núcleo` + prompt | Memória entre conversas chegar ao modelo |
+| 3 | ~~Preencher `midias_recebidas` no Núcleo~~ **Feito pela ATOM em 14/12** (com memória e andamento) | `REC · Agente · Núcleo` | Saber e manter: se o Núcleo for gerado de novo, as mudanças somem |
+| 4 | ~~Bloco `<memoria_do_contato>`~~ **Substituído em 14/12** pelo texto original das conversas anteriores (item 3) | `REC · Agente · Núcleo` | — |
 | 5 | Vigia e tempo máximo no gerador dos `REC ·` | Gerador dos workflows | Erro no Núcleo sem alerta interno |
 | 6 | Registro das mudanças de canal e de entrega | Especificação e documentação | — |
 | 7 | Textos e regras (itens 51 a 54) | Prompt e especificação | Qualidade das respostas |
 | 8 | Aval para retomada e lembrete (item 56) | `atom_rec.config` | Cadência (nasce desligada) |
 | 9 | Conferir as regras de despacho ao AutoJur | Este documento, seção 9 | Passar o despacho de `teste` para `real` |
 | 10 | Retenção nas tabelas de `recepcao` | Rotina do dono do esquema | LGPD |
+| 11 | Saber da migração `atom_rec` 0008 (cliente da pasta) | Banco, visão `recepcao.v_pasta` | — (aplicada com aval do Lucas) |
+| 12 | **Trocar a chave do Datajud** nos AJ · Baixas | `AJ · Baixas no Tribunal` e `AJ · Baixas · Repescagem do Datajud` (Cloud) | **A apuração mensal de 31/12 falha**: o CNJ invalidou a chave |
 
 ---
 
@@ -48,6 +51,18 @@ Garantias:
 **Pedido:** aval para aplicar. A carga das datas vem depois, numa execução que não deixa os dados gravados no workflow, com relatório só de números.
 
 ## 3. `midias_recebidas` no Núcleo
+
+> **Feito pela ATOM em 14/12/2026** (caminho B, autorizado pelo Lucas). O script `hsadv/n8n/atom/nucleo_patch.py` aplica no Núcleo ao vivo só os trechos abaixo, cada um com a marca `ATOM 08c`, depois de guardar o JSON anterior em `hsadv/n8n/backup-nucleo/` (versão `31720539-…`, de 27/11/2026). No Núcleo há também a nota "Nota ATOM 08c" com a lista.
+> 1. **Carregar sessão:** as mensagens não processadas trazem `midia_externa`. Na sessão nova (histórico vazio), vem também `conversas_anteriores`: o texto original das 3 últimas conversas do mesmo contato nos últimos 180 dias, até 60 mensagens, sem as de ensaio.
+> 2. **Montar o turno:** `midias_recebidas` com os identificadores. Na primeira fala, o bloco `<conversas_anteriores>` entra na mesma mensagem de sistema do contexto do turno, até 20 mil caracteres, os mais recentes. Fica gravado no histórico, então o cache continua valendo.
+> 3. **Preparar chamada:** um bloco `<complemento_atom>` no fim das instruções (como usar as conversas anteriores e o andamento) e a ferramenta `consultar_andamento` no fim das ferramentas.
+> 4. **Preparar ferramentas:** `consultar_andamento` → `ATOM · REC · Ferramenta · consultar_andamento` (`g65asaL3lkOTm8D8`). Ela usa as mesmas travas do `consultar_minhas_pastas` e lê o Datajud do CNJ.
+> 5. **Ferramentas simuladas, Interpretar e Verificações posteriores:** o nome novo entra como resposta simulada e como identificador interno.
+>
+> **Se o gerador do Dr. Fábio publicar o Núcleo de novo, essas mudanças somem.** O `ATOM · REC · Registro · Coletor` confere as marcas de hora em hora. Se elas sumirem, o resumo diário avisa, e a ATOM roda o script outra vez. O ideal é o Dr. Fábio levar estes trechos para o gerador e para o prompt; aí o script deixa de ser preciso.
+>
+> O texto abaixo é o pedido original, de 11/12.
+
 
 O contexto do turno já tem o campo `midias_recebidas`, mas o nó **Montar o turno** passa sempre `[]`. A ferramenta `registrar_documento` exige que o identificador da mídia seja desta conversa, e ela já lê isso de `recepcao.mensagem.midia_externa`.
 
@@ -199,3 +214,29 @@ O `ATOM · REC · Guarda` anonimiza só o que é da ATOM em `atom_rec`, depois d
 - nome e ids do contato.
 
 A anonimização das mensagens, sessões e históricos em `recepcao` continua com a rotina do dono do esquema, como previsto no desenho dele.
+
+## 11. Migração `atom_rec` 0008 · cliente da pasta (aplicada em 14/12/2026)
+
+- **Problema:** a coluna `recepcao.v_pasta.cliente_pessoa_id` lia `cliente_principal_pessoa_id`, que a consulta de pastas do AutoJur não envia. Ficava sempre nula, e o `consultar_minhas_pastas` respondia "indisponível" a todos.
+- **Conferência** (só contagens, `evidencias/20261214_leitura_pasta_cliente.json`):
+  - de 1.752 pastas ativas com `cliente_principal_id`, 1.751 têm esse código no cadastro de pessoas;
+  - em 1.748 (99,8%), o nome também é igual;
+  - a nota Q-36 da 0006 ("não é o código de pessoa") não se confirmou nos dados de hoje.
+- **Mudança:** só a expressão dessa coluna. Ela vira `coalesce(original, pessoa com id = cliente_principal_id e o mesmo nome)`, pelo índice único `(consulta_id, chave_natural)` de `raw.registro`.
+  - A definição anterior foi lida do banco e guardada em `atom_rec.visao_original`. O desfazer (`0008_desfazer.sql`) a recria igual.
+  - Dono, privilégios e colunas não mudam. A visão não passa a depender de `atom_rec`.
+- **Conferência depois:**
+  - 4.383 pastas ligadas a 1.986 clientes, 1.748 delas ativas;
+  - a pasta de teste 9068 ficou ligada;
+  - a impressão digital dos esquemas mudou só no item `recepcao :: visao v_pasta` (`evidencias/20261214_impressao_*_0008.json`).
+- **Se o Dr. Fábio rodar a 0006 dele de novo,** a visão volta ao original sem erro, e o `consultar_minhas_pastas` volta a responder "indisponível".
+
+## 12. Chave do Datajud invalidada pelo CNJ (urgente para a apuração de 31/12)
+
+Em 14/12/2026 o Datajud passou a recusar a chave pública gravada nos nós `Consultar Datajud` e `Repetir Recusadas` do `AJ · Baixas no Tribunal`, e na repescagem. A resposta foi `401` com "api key … has been invalidated".
+
+- **Chave atual:** está publicada pelo CNJ em `datajud-wiki.cnj.jus.br/api-publica/acesso`, e a ATOM testou que funciona.
+- **Pedido:** trocar o cabeçalho `Authorization` nesses nós antes do último dia do mês.
+  - A ATOM **não alterou** os workflows `AJ ·`.
+  - A ferramenta `consultar_andamento` da ATOM usa uma credencial própria do n8n da VPS, já com a chave nova.
+- **Sugestão:** passar os nós para uma credencial `httpHeaderAuth`, para a próxima troca ser num lugar só.

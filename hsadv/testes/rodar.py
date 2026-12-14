@@ -291,6 +291,24 @@ def t12():
     return ok, {'resumos': resumos, 'conversas': f.get('conversas'), 'perfil': f.get('perfil')}
 
 
+def t12b():
+    """T12b: a conversa nova do mesmo contato começa com o texto original da anterior (bloco conversas_anteriores).
+
+    A segunda conversa pede para continuar "aquele caso" sem repetir o assunto: o agente só sabe que é a geladeira se
+    leu a conversa anterior."""
+    tel = fone()
+    conversar(tel, ['Olá! Comprei uma geladeira que veio com defeito e a loja não quer trocar. Vocês atendem direito do consumidor?',
+                    'Obrigado, vou pensar e retorno depois.'], {}, 'T12b')
+    antes = len(envios(auditar(tel), 'resposta'))
+    enviar(carga(tel, texto('Oi, voltei. Decidi seguir com aquele caso que comentei com vocês. O que vocês precisam de mim?')),
+           [tel], config={'janela_segundos': 3}, caso='T12b', extra={'encerrar_sessao': True})
+    r = esperar(tel, lambda x: len(envios(x, 'resposta')) > antes, limite=180)
+    ultima = envios(r, 'resposta')[-1]['texto'] if len(envios(r, 'resposta')) > antes else ''
+    f = r.get('ficha') or {}
+    ok = 'geladeira' in ultima.lower() and (f.get('conversas') or 0) >= 2
+    return ok, {'resposta': ultima[:600], 'conversas': f.get('conversas')}
+
+
 def t21():
     """T21: a guarda anonimiza (só nos dados de teste) o texto dos envios, os resumos e o detalhe dos eventos."""
     req = urllib.request.Request(BASE + '/atom-rec-guarda-teste', method='POST', data=b'{}',
@@ -303,7 +321,7 @@ def t21():
 
 
 CASOS = {'T01': t01, 'T02': t02, 'T03+T04': t03_t04, 'T06': t06, 'T07': t07, 'T08': t08, 'T09': t09, 'T10': t10,
-         'T11': t11, 'T19': t19, 'T12': t12, 'T14': t14, 'T15-T17': t15_t17, 'T21': t21}
+         'T11': t11, 'T19': t19, 'T12': t12, 'T12b': t12b, 'T14': t14, 'T15-T17': t15_t17, 'T21': t21}
 
 if __name__ == '__main__':
     pedidos = sys.argv[1:] or [c for c in CASOS if c not in ('T14', 'T15-T17', 'T21')]

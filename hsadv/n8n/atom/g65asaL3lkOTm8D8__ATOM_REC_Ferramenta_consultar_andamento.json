@@ -1,0 +1,296 @@
+{
+ "id": "g65asaL3lkOTm8D8",
+ "name": "ATOM · REC · Ferramenta · consultar_andamento",
+ "nodes": [
+  {
+   "name": "Nota",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -40,
+    -360
+   ],
+   "parameters": {
+    "content": "## ATOM · REC · Ferramenta · consultar_andamento\n\nFerramenta do agente, chamada só pelo REC · Agente · Núcleo (patch ATOM, autorizado pelo Lucas em 14/12/2026). Mesmas travas do consultar_minhas_pastas: cliente pessoa física, identidade conferida agora, termo de IA assinado e pasta mostrada nesta conversa. Consulta o Datajud do CNJ (API pública) com a rota de tribunal do AJ · Baixas no Tribunal e devolve as 10 últimas movimentações. No registro de auditoria, só a contagem. Gerado por hsadv/n8n/atom/andamento_rec.py.",
+    "height": 260,
+    "width": 520,
+    "color": 5
+   },
+   "id": "5388af1f-ecbb-42f1-9ad4-1054485b6d07"
+  },
+  {
+   "name": "Entrada",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "inputSource": "passthrough"
+   },
+   "id": "11270159-3d22-4f31-b840-c20fab89a958"
+  },
+  {
+   "name": "Ler a sessão e a pasta",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    240,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with s as (\n  select x.id, x.perfil, x.tipo_cliente, x.nivel_verificacao, x.pessoa_id, x.consentimento_ia, x.contato_externo,\n         exists (select 1 from recepcao.verificacao_tentativa v\n                  where v.sessao_id = x.id and v.resultado = 'confere'\n                    and v.criada_em > now() - make_interval(mins => $2::int)) as verificada_agora,\n         (select (e ->> 'pasta')::bigint\n            from jsonb_array_elements(case when jsonb_typeof(x.pastas_oferecidas) = 'array' then x.pastas_oferecidas\n                                           else '[]'::jsonb end) as e\n           where e ->> 'pasta_id' = $3 limit 1) as pasta\n    from recepcao.sessao x\n   where x.id = $1::bigint\n)\nselect s.perfil, s.tipo_cliente, s.nivel_verificacao, s.consentimento_ia, s.verificada_agora, s.contato_externo,\n       s.pasta,\n       (select coalesce(p.numero_cnj, p.numero_processo) from recepcao.v_pasta p\n         where s.pasta is not null and p.pasta_id::text = s.pasta::text and p.cliente_pessoa_id = s.pessoa_id\n         limit 1) as numero,\n       exists (select 1 from recepcao.v_pasta p\n                where s.pasta is not null and p.pasta_id::text = s.pasta::text and p.cliente_pessoa_id = s.pessoa_id) as do_cliente\n  from s;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ $('Entrada').first().json.sessao_id, $('Entrada').first().json.parametros.ferramentas.verificacao.validade_nivel_2_minutos, String(($('Entrada').first().json.argumentos || {}).pasta_id || '') ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "48039d02-130c-4f79-8788-425089e59487"
+  },
+  {
+   "name": "Conferir",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    480,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// consultar_andamento · Conferir: as mesmas travas do consultar_minhas_pastas e a rota do tribunal pelo número CNJ.\n// Rota copiada do AJ · Baixas no Tribunal (nó Montar Lotes por Tribunal), do Dr. Fábio.\nconst ent = $('Entrada').first().json;\nconst a = ent.argumentos || {};\nconst s = $input.first().json || {};\nconst UF = {'01':'ac','02':'al','03':'ap','04':'am','05':'ba','06':'ce','07':'dft','08':'es','09':'go','10':'ma','11':'mt','12':'ms','13':'mg','14':'pa','15':'pb','16':'pr','17':'pe','18':'pi','19':'rj','20':'rn','21':'rs','22':'ro','23':'rr','24':'sc','25':'se','26':'sp','27':'to'};\nconst MILITAR = {'13':'tjmmg','21':'tjmrs','26':'tjmsp'};\nconst TRF = {'01':1,'02':1,'03':1,'04':1,'05':1,'06':1};\nfunction rota(cnj) {\n  if (!cnj || cnj.length !== 20) return null;\n  const j = cnj.charAt(13);\n  const tr = cnj.substr(14, 2);\n  if (j === '3') return 'stj';\n  if (j === '4') return TRF[tr] ? 'trf' + String(Number(tr)) : null;\n  if (j === '5') return tr === '00' ? 'tst' : 'trt' + String(Number(tr));\n  if (j === '6') return tr === '00' ? 'tse' : (UF[tr] ? 'tre-' + UF[tr] : null);\n  if (j === '7') return 'stm';\n  if (j === '8') return UF[tr] ? 'tj' + UF[tr] : null;\n  if (j === '9') return MILITAR[tr] || null;\n  return null;\n}\nlet resposta = null;\nlet url = null;\nlet corpo = null;\nconst cnj = String(s.numero || '').replace(/\\D/g, '');\nif (s.perfil !== 'cliente' || s.tipo_cliente !== 'pessoa_fisica' || Number(s.nivel_verificacao) < 2 || s.verificada_agora !== true) {\n  resposta = { erro: 'nivel_insuficiente' };\n} else if (s.consentimento_ia !== 'assinado') {\n  resposta = { erro: 'consentimento_ia_ausente' };\n} else if (!String(a.pasta_id || '').trim() || !s.pasta || s.do_cliente !== true) {\n  resposta = { erro: 'pasta_nao_encontrada' };\n} else if (cnj.length !== 20) {\n  resposta = { erro: 'sem_numero_de_processo' };\n} else if (!rota(cnj)) {\n  resposta = { erro: 'indisponivel' };\n} else {\n  url = 'https://api-publica.datajud.cnj.jus.br/api_publica_' + rota(cnj) + '/_search';\n  corpo = JSON.stringify({ size: 10, _source: ['numeroProcesso', 'grau', 'dataHoraUltimaAtualizacao', 'movimentos.nome', 'movimentos.dataHora'],\n    query: { bool: { filter: [{ term: { 'numeroProcesso.keyword': cnj } }] } } });\n}\nreturn [{ json: { resposta, url, corpo, cnj, consultar: !resposta } }];\n"
+   },
+   "id": "68a3449f-18fa-444e-86e3-949dd9c0d888"
+  },
+  {
+   "name": "Consultar?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    720,
+    0
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "c1",
+       "leftValue": "={{ $json.consultar === true }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "22e6b06d-c090-478e-8ba5-985bc32cc5ec"
+  },
+  {
+   "name": "Datajud",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "onError": "continueRegularOutput",
+   "position": [
+    960,
+    -100
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $json.url }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "contentType": "raw",
+    "rawContentType": "application/json",
+    "body": "={{ $json.corpo }}",
+    "options": {
+     "timeout": 25000,
+     "response": {
+      "response": {
+       "fullResponse": true,
+       "neverError": true,
+       "responseFormat": "autodetect"
+      }
+     }
+    }
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "d4zoGRrAw6vXxVBS",
+     "name": "Datajud - chave pública do CNJ (ATOM)"
+    }
+   },
+   "id": "3ca1e492-9288-400b-bd5c-6149d0b4b35d"
+  },
+  {
+   "name": "Montar o resultado",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1200,
+    -100
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// consultar_andamento · Montar o resultado: junta os movimentos de todos os graus e devolve os 10 mais recentes.\n// Algumas respostas do Datajud chegam sem charset e o n8n lê UTF-8 como GBK; a tabela abaixo (do AJ · Baixas no\n// Tribunal, do Dr. Fábio) desfaz isso nos acentos.\nconst MOJ = {'谩':'á','脿':'à','芒':'â','茫':'ã','盲':'ä','茅':'é','猫':'è','锚':'ê','毛':'ë','铆':'í','矛':'ì','卯':'î','茂':'ï','贸':'ó','貌':'ò','么':'ô','玫':'õ','枚':'ö','煤':'ú','霉':'ù','没':'û','眉':'ü','莽':'ç','帽':'ñ','脕':'Á','脌':'À','脗':'Â','脙':'Ã','脛':'Ä','脡':'É','脠':'È','脢':'Ê','脣':'Ë','脥':'Í','脤':'Ì','脦':'Î','脧':'Ï','脫':'Ó','脪':'Ò','脭':'Ô','脮':'Õ','脰':'Ö','脷':'Ú','脵':'Ù','脹':'Û','脺':'Ü','脟':'Ç','脩':'Ñ','陋':'ª','潞':'º','掳':'°'};\nconst reparar = (t) => String(t || '').split('').map((c) => (MOJ[c] !== undefined ? MOJ[c] : c)).join('');\nconst c = $('Conferir').first().json;\nconst r = $input.first().json || {};\nlet body = r.body;\nif (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = null; } }\nconst ok = Number(r.statusCode) === 200 && body && body.hits;\nlet resultado;\nif (!ok) {\n  resultado = { erro: 'indisponivel' };\n} else {\n  const hits = (body.hits.hits || []).map((h) => h._source || {});\n  if (!hits.length) {\n    resultado = { erro: 'nao_encontrado' };\n  } else {\n    const movs = [];\n    let ultima = null;\n    for (const h of hits) {\n      if (h.dataHoraUltimaAtualizacao && (!ultima || h.dataHoraUltimaAtualizacao > ultima)) ultima = h.dataHoraUltimaAtualizacao;\n      for (const m of h.movimentos || []) {\n        if (m && m.dataHora && m.nome) movs.push({ data: String(m.dataHora).slice(0, 10), descricao: reparar(m.nome), grau: h.grau || null });\n      }\n    }\n    movs.sort((x, y) => (x.data < y.data ? 1 : x.data > y.data ? -1 : 0));\n    const n = c.cnj;\n    resultado = {\n      numero_processo: n.substr(0, 7) + '-' + n.substr(7, 2) + '.' + n.substr(9, 4) + '.' + n.substr(13, 1) + '.' + n.substr(14, 2) + '.' + n.substr(16, 4),\n      fonte: 'Datajud (CNJ), dados públicos do tribunal',\n      atualizado_no_tribunal_em: ultima ? String(ultima).slice(0, 10) : null,\n      movimentacoes: movs.slice(0, 10),\n    };\n  }\n}\nreturn [{ json: { resultado } }];\n"
+   },
+   "id": "35eb6c5e-fb5b-4134-ad5a-f11aeaae8a94"
+  },
+  {
+   "name": "Registrar",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "onError": "continueRegularOutput",
+   "position": [
+    1440,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select atom_rec.registrar('agente', 'andamento_consultado', 'pasta', $1, $2, $3::bigint,\n                          'ATOM · REC · Ferramenta · consultar_andamento', $4, $5,\n                          jsonb_build_object('movimentacoes', $6::int, 'erro', nullif($7, ''))) as registro;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ (() => { const c = $('Conferir').first().json; const s = $('Ler a sessão e a pasta').first().json; let r = c.resposta; if (!r) { try { r = $('Montar o resultado').first().json.resultado; } catch (e) { r = {}; } } return [ String(s.pasta || ''), s.contato_externo || '', $('Entrada').first().json.sessao_id, String($execution.id), r.erro ? 'falha' : 'ok', (r.movimentacoes || []).length, r.erro || '' ]; })() }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "276b27e5-fef8-4548-b6ac-5630c817eda4"
+  },
+  {
+   "name": "Resultado",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1680,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// Devolve ao Núcleo o resultado; o número do processo mostrado entra nos números permitidos da conversa.\nconst c = $('Conferir').first().json;\nconst resultado = c.resposta || $('Montar o resultado').first().json.resultado;\nconst efeitos = resultado.numero_processo ? { numeros_permitidos: [resultado.numero_processo] } : {};\nreturn [{ json: { resultado, efeitos } }];\n"
+   },
+   "id": "41de000e-c527-48ea-83c2-ac48b7dc3a66"
+  }
+ ],
+ "connections": {
+  "Entrada": {
+   "main": [
+    [
+     {
+      "node": "Ler a sessão e a pasta",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ler a sessão e a pasta": {
+   "main": [
+    [
+     {
+      "node": "Conferir",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Conferir": {
+   "main": [
+    [
+     {
+      "node": "Consultar?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Consultar?": {
+   "main": [
+    [
+     {
+      "node": "Datajud",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Registrar",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Datajud": {
+   "main": [
+    [
+     {
+      "node": "Montar o resultado",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Montar o resultado": {
+   "main": [
+    [
+     {
+      "node": "Registrar",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Registrar": {
+   "main": [
+    [
+     {
+      "node": "Resultado",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "saveManualExecutions": false,
+  "saveDataErrorExecution": "all",
+  "saveDataSuccessExecution": "none",
+  "executionTimeout": 60,
+  "errorWorkflow": "Foh4eRfzdH8HRBqK",
+  "timezone": "America/Sao_Paulo",
+  "executionOrder": "v1",
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}
