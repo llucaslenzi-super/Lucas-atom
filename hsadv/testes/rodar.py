@@ -303,7 +303,9 @@ def t12b():
     enviar(carga(tel, texto('Oi, voltei. Decidi seguir com aquele caso que comentei com vocês. O que vocês precisam de mim?')),
            [tel], config={'janela_segundos': 3}, caso='T12b', extra={'encerrar_sessao': True})
     r = esperar(tel, lambda x: len(envios(x, 'resposta')) > antes, limite=180)
-    ultima = envios(r, 'resposta')[-1]['texto'] if len(envios(r, 'resposta')) > antes else ''
+    # A auditoria mostra só o começo de cada parte; a prova completa é a leitura fixa
+    # db/atom_rec/leitura_memoria_ensaio.sql (bloco no histórico e resposta que cita a geladeira).
+    ultima = ' '.join(e['texto'] for e in envios(r, 'resposta')[antes:])
     f = r.get('ficha') or {}
     ok = 'geladeira' in ultima.lower() and (f.get('conversas') or 0) >= 2
     return ok, {'resposta': ultima[:600], 'conversas': f.get('conversas')}
