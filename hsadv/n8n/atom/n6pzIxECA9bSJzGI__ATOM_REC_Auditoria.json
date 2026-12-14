@@ -11,12 +11,12 @@
     -360
    ],
    "parameters": {
-    "content": "## ATOM · REC · Auditoria\n\nWebhook com segredo (x-atom-token). Só consultas fixas de leitura, pelo usuário do agente: ?consulta=geral, estrutura, despacho ou ?consulta=contato&telefone=… (usada pelos testes com números fictícios). Devolve números e marcas, sem telefone. Gerado por hsadv/n8n/atom/montar_rec.py.",
+    "content": "## ATOM · REC · Auditoria\n\nWebhook com segredo (x-atom-token). Só consultas fixas de leitura, pelo usuário do agente: ?consulta=geral, estrutura, despacho, contato&telefone=… (testes) ou registro (livro de auditoria; filtros telefone, desde, ate, ator, acao, limite). Devolve números e marcas, sem telefone. Gerado por hsadv/n8n/atom/montar_rec.py.",
     "height": 260,
     "width": 520,
     "color": 5
    },
-   "id": "f737e44c-4370-4f2f-92ec-ccd6e2d2f9d0"
+   "id": "95c8b3e1-cc45-4018-8c48-5e6c2ec23974"
   },
   {
    "name": "Pedido",
@@ -40,7 +40,7 @@
      "name": "ATOM · REC · Auditoria · Token"
     }
    },
-   "id": "2c6534ae-65ac-422b-88d0-6d8070acd6d5"
+   "id": "80329cba-b78c-44d0-a40e-f1500d229cd4"
   },
   {
    "name": "Consulta",
@@ -52,10 +52,10 @@
    ],
    "parameters": {
     "mode": "expression",
-    "numberOutputs": 5,
-    "output": "={{ ((i) => (i < 0 ? 4 : i))([\"geral\", \"contato\", \"estrutura\", \"despacho\"].indexOf($json.query.consulta)) }}"
+    "numberOutputs": 6,
+    "output": "={{ ((i) => (i < 0 ? 5 : i))([\"geral\", \"contato\", \"estrutura\", \"despacho\", \"registro\"].indexOf($json.query.consulta)) }}"
    },
-   "id": "b3586f76-a395-4644-8302-4373cbb40e84"
+   "id": "dedabc0c-9e5e-412e-9f5a-0be369c12ab9"
   },
   {
    "name": "Geral",
@@ -78,7 +78,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "b279a382-a224-4dba-a85b-7b8063d908ce"
+   "id": "5e0bc387-294a-4ecf-b26e-5a44f53c53f5"
   },
   {
    "name": "Contato",
@@ -102,7 +102,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "f58b416c-167a-4385-86f1-ef35a08f0c6e"
+   "id": "e296cefa-7dd4-482e-8344-982d84d82fb7"
   },
   {
    "name": "Estrutura",
@@ -125,7 +125,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "ee5e270a-edb5-4724-88dc-9f38f80cd08e"
+   "id": "f1ca3b83-c613-4ff7-9fa6-2f9fd892487d"
   },
   {
    "name": "Despachos",
@@ -148,7 +148,31 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "c7710d5c-b19a-4194-8052-4edc59e11965"
+   "id": "20338982-5b75-4717-b00d-65bb19bb33f9"
+  },
+  {
+   "name": "Registro",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    720,
+    700
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with c as (select contato_externo from atom_rec.contato where telefone = nullif($1, '')),\nr as (\n  select g.* from atom_rec.registro g\n   where g.em >= coalesce(nullif($2, '')::timestamptz, now() - interval '24 hours')\n     and g.em <  coalesce(nullif($3, '')::timestamptz, now() + interval '1 minute')\n     and (nullif($1, '') is null or g.contato_externo = (select contato_externo from c))\n     and (nullif($4, '') is null or g.ator = $4)\n     and (nullif($5, '') is null or g.acao like $5 || '%')\n   order by g.id desc\n   limit least(greatest(coalesce(nullif($6, '')::int, 200), 1), 500)\n)\nselect jsonb_build_object(\n  'linhas', (select count(*) from r),\n  'por_ator_acao', (select coalesce(jsonb_object_agg(k, n), '{}'::jsonb)\n                      from (select ator || ' · ' || acao as k, count(*) as n from r group by 1) x),\n  'registro', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'em', em, 'ator', ator, 'acao', acao, 'recurso', recurso,\n                 'recurso_id', recurso_id, 'contato', left(contato_externo, 9), 'sessao', sessao_id, 'workflow', workflow,\n                 'resultado', resultado, 'detalhe', detalhe) order by id), '[]'::jsonb) from r),\n  'coletor', (select jsonb_object_agg(fonte, jsonb_build_object('ate', ultimo_id, 'em', atualizado_em)) from atom_rec.registro_marca),\n  'total_no_livro', (select count(*) from atom_rec.registro)\n) as r;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ String($json.query.telefone || '').replace(/\\D/g, ''), String($json.query.desde || ''), String($json.query.ate || ''), String($json.query.ator || ''), String($json.query.acao || ''), String($json.query.limite || '') ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "ee9668d6-4d16-48f3-b093-5528c4e0674b"
   }
  ],
  "connections": {
@@ -189,6 +213,13 @@
     [
      {
       "node": "Despachos",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Registro",
       "type": "main",
       "index": 0
      }

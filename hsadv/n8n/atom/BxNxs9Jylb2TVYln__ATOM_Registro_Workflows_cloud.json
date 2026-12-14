@@ -1,0 +1,153 @@
+{
+ "id": "BxNxs9Jylb2TVYln",
+ "name": "ATOM · Registro · Workflows",
+ "nodes": [
+  {
+   "name": "Nota",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -40,
+    -360
+   ],
+   "parameters": {
+    "content": "## ATOM · Registro · Workflows (Cloud)\n\nA cada 6 horas lista os workflows deste n8n Cloud pela API (credencial própria, só deste servidor) e registra em atom_rec.registro cada criação, alteração, ativação e arquivamento. Só nomes, versões e datas. Gerado por hsadv/n8n/atom/registro_rec.py.",
+    "height": 260,
+    "width": 520,
+    "color": 5
+   },
+   "id": "f59adf80-6866-4b27-8ae3-c4369bbd30b8"
+  },
+  {
+   "name": "A cada 6 horas",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    240
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "23 */6 * * *"
+      }
+     ]
+    }
+   },
+   "id": "1aaf40f3-e575-4e7e-bc8b-3dc737c1217c"
+  },
+  {
+   "name": "Listar workflows",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "retryOnFail": true,
+   "maxTries": 2,
+   "waitBetweenTries": 5000,
+   "position": [
+    480,
+    240
+   ],
+   "parameters": {
+    "method": "GET",
+    "url": "https://hsadv.app.n8n.cloud/api/v1/workflows?limit=250",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "n8nApi",
+    "options": {
+     "timeout": 30000
+    }
+   },
+   "credentials": {
+    "n8nApi": {
+     "id": "eW6hwm9dMgY2N2es",
+     "name": "ATOM · n8n API · Cloud (registro)"
+    }
+   },
+   "id": "022cd9d1-ba71-4d0e-9865-469d88c2a15b"
+  },
+  {
+   "name": "Mapear",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    720,
+    240
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// Só o que o registro precisa: id, nome, versão, ativo, arquivado e data. Nada do conteúdo dos workflows.\nconst lista = ($input.first().json.data || []).map((w) => ({ id: w.id, name: w.name, versionId: w.versionId || null,\n  active: w.active === true, isArchived: w.isArchived === true, updatedAt: w.updatedAt || null }));\nreturn [{ json: { lista } }];\n"
+   },
+   "id": "8cc63cc8-4245-46ba-a31d-81a690866895"
+  },
+  {
+   "name": "Registrar workflows",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    960,
+    240
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select atom_rec.registrar_workflows('cloud', $1::jsonb) as resultado;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ JSON.stringify($json.lista) ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "lbookMl7yMAJEkpW",
+     "name": "Postgres - Espelho AutoJur"
+    }
+   },
+   "id": "f3251b77-bc9b-489a-a0ea-928a13142bae"
+  }
+ ],
+ "connections": {
+  "A cada 6 horas": {
+   "main": [
+    [
+     {
+      "node": "Listar workflows",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Listar workflows": {
+   "main": [
+    [
+     {
+      "node": "Mapear",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mapear": {
+   "main": [
+    [
+     {
+      "node": "Registrar workflows",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "saveManualExecutions": false,
+  "saveDataErrorExecution": "all",
+  "saveDataSuccessExecution": "none",
+  "executionTimeout": 120,
+  "timezone": "America/Sao_Paulo",
+  "executionOrder": "v1",
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}

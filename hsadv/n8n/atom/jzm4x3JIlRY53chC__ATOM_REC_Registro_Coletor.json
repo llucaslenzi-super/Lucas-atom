@@ -1,0 +1,208 @@
+{
+ "id": "jzm4x3JIlRY53chC",
+ "name": "ATOM · REC · Registro · Coletor",
+ "nodes": [
+  {
+   "name": "Nota",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -40,
+    -360
+   ],
+   "parameters": {
+    "content": "## ATOM · REC · Registro · Coletor\n\nLivro de auditoria atom_rec.registro (migração 0007, só acrescenta). A cada 5 min: atom_rec.coletar() lê o que é novo nas tabelas do agente (mensagens, turnos, ferramentas, protocolos), sem conteúdo. De hora em hora: fotografa os workflows desta VPS e registra criação, alteração, ativação e arquivamento. Envios, eventos, despachos, números liberados e configuração entram por gatilho no banco. Gerado por hsadv/n8n/atom/registro_rec.py.",
+    "height": 260,
+    "width": 520,
+    "color": 5
+   },
+   "id": "00882a80-f835-4e14-870e-bded5b2e978f"
+  },
+  {
+   "name": "A cada 5 minutos",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "minutes",
+       "minutesInterval": 5
+      }
+     ]
+    }
+   },
+   "id": "a3d5f51d-0da5-4be0-978a-db63e9b43a8d"
+  },
+  {
+   "name": "Coletar",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    240,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select atom_rec.coletar(2000) as coletado;",
+    "options": {
+     "connectionTimeout": 20
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "2f01bcd9-8bdc-4012-9697-288c39132e07"
+  },
+  {
+   "name": "De hora em hora",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    240
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "17 * * * *"
+      }
+     ]
+    }
+   },
+   "id": "c21434a1-fc2c-4b2f-ba06-fa5579169b7a"
+  },
+  {
+   "name": "Listar workflows",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "retryOnFail": true,
+   "maxTries": 2,
+   "waitBetweenTries": 5000,
+   "position": [
+    480,
+    240
+   ],
+   "parameters": {
+    "method": "GET",
+    "url": "https://n8n.hsadv.cloud/api/v1/workflows?limit=250",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "n8nApi",
+    "options": {
+     "timeout": 30000
+    }
+   },
+   "credentials": {
+    "n8nApi": {
+     "id": "nOxkAAgTXFM6UM4U",
+     "name": "ATOM · n8n API · VPS (registro)"
+    }
+   },
+   "id": "5243dc31-08d7-42d4-86b7-2884582e63cd"
+  },
+  {
+   "name": "Mapear",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    720,
+    240
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// Só o que o registro precisa: id, nome, versão, ativo, arquivado e data. Nada do conteúdo dos workflows.\nconst lista = ($input.first().json.data || []).map((w) => ({ id: w.id, name: w.name, versionId: w.versionId || null,\n  active: w.active === true, isArchived: w.isArchived === true, updatedAt: w.updatedAt || null }));\nreturn [{ json: { lista } }];\n"
+   },
+   "id": "e954dd13-54fe-4d27-b91a-fe02f117890e"
+  },
+  {
+   "name": "Registrar workflows",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    960,
+    240
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select atom_rec.registrar_workflows('vps', $1::jsonb) as resultado;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ JSON.stringify($json.lista) ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "36741c92-db9c-4bdd-930a-161b859c508d"
+  }
+ ],
+ "connections": {
+  "A cada 5 minutos": {
+   "main": [
+    [
+     {
+      "node": "Coletar",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "De hora em hora": {
+   "main": [
+    [
+     {
+      "node": "Listar workflows",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Listar workflows": {
+   "main": [
+    [
+     {
+      "node": "Mapear",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mapear": {
+   "main": [
+    [
+     {
+      "node": "Registrar workflows",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "saveManualExecutions": false,
+  "saveDataErrorExecution": "all",
+  "saveDataSuccessExecution": "none",
+  "executionTimeout": 120,
+  "errorWorkflow": "Foh4eRfzdH8HRBqK",
+  "timezone": "America/Sao_Paulo",
+  "executionOrder": "v1",
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}

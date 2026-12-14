@@ -761,24 +761,52 @@ select jsonb_build_object(
 ) as r;"""
 
 
+AUD_REGISTRO = """
+with c as (select contato_externo from atom_rec.contato where telefone = nullif($1, '')),
+r as (
+  select g.* from atom_rec.registro g
+   where g.em >= coalesce(nullif($2, '')::timestamptz, now() - interval '24 hours')
+     and g.em <  coalesce(nullif($3, '')::timestamptz, now() + interval '1 minute')
+     and (nullif($1, '') is null or g.contato_externo = (select contato_externo from c))
+     and (nullif($4, '') is null or g.ator = $4)
+     and (nullif($5, '') is null or g.acao like $5 || '%')
+   order by g.id desc
+   limit least(greatest(coalesce(nullif($6, '')::int, 200), 1), 500)
+)
+select jsonb_build_object(
+  'linhas', (select count(*) from r),
+  'por_ator_acao', (select coalesce(jsonb_object_agg(k, n), '{}'::jsonb)
+                      from (select ator || ' · ' || acao as k, count(*) as n from r group by 1) x),
+  'registro', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'em', em, 'ator', ator, 'acao', acao, 'recurso', recurso,
+                 'recurso_id', recurso_id, 'contato', left(contato_externo, 9), 'sessao', sessao_id, 'workflow', workflow,
+                 'resultado', resultado, 'detalhe', detalhe) order by id), '[]'::jsonb) from r),
+  'coletor', (select jsonb_object_agg(fonte, jsonb_build_object('ate', ultimo_id, 'em', atualizado_em)) from atom_rec.registro_marca),
+  'total_no_livro', (select count(*) from atom_rec.registro)
+) as r;"""
+
 def auditoria(ids):
     w = WF('ATOM · REC · Auditoria', '## ATOM · REC · Auditoria\n\nWebhook com segredo (x-atom-token). Só consultas '
-           'fixas de leitura, pelo usuário do agente: ?consulta=geral, estrutura, despacho ou ?consulta=contato&telefone=… (usada pelos '
-           'testes com números fictícios). Devolve números e marcas, sem telefone. Gerado por hsadv/n8n/atom/montar_rec.py.')
+           'fixas de leitura, pelo usuário do agente: ?consulta=geral, estrutura, despacho, contato&telefone=… (testes) ou '
+           'registro (livro de auditoria; filtros telefone, desde, ate, ator, acao, limite). Devolve números e marcas, sem telefone. Gerado por hsadv/n8n/atom/montar_rec.py.')
     w.no('Pedido', 'n8n-nodes-base.webhook', 2, {'httpMethod': 'GET', 'path': 'atom-rec-auditoria',
                                                  'authentication': 'headerAuth', 'responseMode': 'lastNode',
                                                  'options': {}}, cred=CRED_AUD,
          webhookId='d5e3f4a6-8c9d-4e0f-9a21-3c4d5e6f7081')
-    w.no('Consulta', 'n8n-nodes-base.switch', 3.2, rotas('$json.query.consulta', ['geral', 'contato', 'estrutura', 'despacho']))
+    w.no('Consulta', 'n8n-nodes-base.switch', 3.2, rotas('$json.query.consulta', ['geral', 'contato', 'estrutura', 'despacho', 'registro']))
     xr = w.x
     w.no('Geral', 'n8n-nodes-base.postgres', 2.6, sql(AUD_GERAL), cred=CRED_PG, pos=[xr + 240, -100])
     w.no('Contato', 'n8n-nodes-base.postgres', 2.6, sql(AUD_CONTATO, "[ String($json.query.telefone || '').replace(/\\D/g, '') ]"),
          cred=CRED_PG, pos=[xr + 240, 100])
     w.no('Estrutura', 'n8n-nodes-base.postgres', 2.6, sql(AUD_ESTRUTURA), cred=CRED_PG, pos=[xr + 240, 300])
     w.no('Despachos', 'n8n-nodes-base.postgres', 2.6, sql(AUD_DESPACHO), cred=CRED_PG, pos=[xr + 240, 500])
+    w.no('Registro', 'n8n-nodes-base.postgres', 2.6, sql(AUD_REGISTRO,
+         "[ String($json.query.telefone || '').replace(/\\D/g, ''), String($json.query.desde || ''), "
+         "String($json.query.ate || ''), String($json.query.ator || ''), String($json.query.acao || ''), "
+         "String($json.query.limite || '') ]"), cred=CRED_PG, pos=[xr + 240, 700])
     w.cadeia('Pedido', 'Consulta')
     w.liga('Consulta', 'Estrutura', 2)
     w.liga('Consulta', 'Despachos', 3)
+    w.liga('Consulta', 'Registro', 4)
     w.liga('Consulta', 'Geral', 0)
     w.liga('Consulta', 'Contato', 1)
     return w.json(ajustes(ids, 60))
