@@ -1,0 +1,1514 @@
+{
+ "id": "BypitXl0tl1filbz",
+ "name": "AJ · Baixas · Repescagem do Datajud",
+ "description": "Repescagem das pastas com falha na consulta ao Datajud, 3 vezes ao dia: le cache e espelho, consulta o Datajud e grava no cache so a situacao dessas pastas. Nao envia e-mail, nao toca no AutoJur.",
+ "active": true,
+ "activeVersionId": "1ec1b91c-bfac-4d82-bea4-cd01ac107c05",
+ "createdAt": "2026-11-06T16:30:08.768Z",
+ "updatedAt": "2026-12-02T17:38:37.219Z",
+ "isArchived": false,
+ "versionId": "1ec1b91c-bfac-4d82-bea4-cd01ac107c05",
+ "versionCounter": 6,
+ "sourceWorkflowId": null,
+ "triggerCount": 1,
+ "nodes": [
+  {
+   "id": "9ab1984b-f932-4b6f-a0cc-e4504ddfac78",
+   "name": "Executar Repescagem Manual",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {}
+  },
+  {
+   "id": "ce5ccfdd-aed2-4abb-87f8-b1db0801b597",
+   "name": "Ler Cache Anterior",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    220,
+    0
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "qLmXm61l7BF0ou6g",
+     "cachedResultName": "Baixas no Tribunal - cache"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "chave",
+       "condition": "eq",
+       "keyValue": "atual"
+      }
+     ]
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "id": "30c94113-2fa6-496a-8b90-ede6ce8b9dec",
+   "name": "Selecionar Falhas",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    440,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// Repescagem (proposta n. 16): escolhe as pastas que ficaram com falha na consulta ao Datajud.\n// Ate 300 por rodada; as menos tentadas primeiro, para nenhuma ficar presa atras das que falham sempre.\n// Pasta que ja respondeu nao volta aqui: so a apuracao mensal consulta de novo (carga mensal dos tribunais).\nvar MAX_POR_RODADA = 300;\n\nfunction safeParse(s, fb) {\n  try { return typeof s === 'string' ? JSON.parse(s) : (s || fb); }\n  catch (e) { return fb; }\n}\n\nvar linha = $('Ler Cache Anterior').first();\nvar d = (linha && linha.json) ? linha.json : {};\nvar exc = safeParse(d.excecoes_json, {});\nvar falhas = (exc.nao_consultadas || []).map(function (r, i) {\n  return { id: String(r.pasta_id), tentativas: Number(r.repescagem_tentativas || 0), ordem: i };\n});\nif (!d.gerado_em || !falhas.length) { return []; }\nfalhas.sort(function (a, b) { return (a.tentativas - b.tentativas) || (a.ordem - b.ordem); });\nreturn [{ json: { gerado_em: d.gerado_em, falhas_antes: falhas.length, ids: falhas.slice(0, MAX_POR_RODADA).map(function (f) { return f.id; }) } }];\n"
+   }
+  },
+  {
+   "id": "72f8a15d-948f-4a93-9fbd-e4fde767a4b6",
+   "name": "Ler Espelho",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.7,
+   "position": [
+    660,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select p.pasta_id, coalesce(p.numero_cnj, '') as numero_cnj, regexp_replace(coalesce(p.numero_cnj, ''), '[^0-9]', '', 'g') as cnj, coalesce(p.cliente_nome, '') as cliente, coalesce(p.natureza, '(sem natureza)') as natureza, coalesce(p.instancia, '') as instancia, coalesce(p.localizador, '') as localizador, coalesce(p.uuid, '') as uuid, to_char(p.data_cadastro, 'DD/MM/YYYY') as cadastro, coalesce(p.situacao_pasta, '') as situacao from esp.pasta p where p.situacao_pasta in ('ATIVO', 'ARQUIVADO') order by p.pasta_id;",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "lbookMl7yMAJEkpW",
+     "name": "Postgres - Espelho AutoJur"
+    }
+   }
+  },
+  {
+   "id": "fdac1657-6201-48b6-b441-d12fc127de6c",
+   "name": "Buscar Pastas Ativas",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    880,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// So as pastas escolhidas para a repescagem que continuam ATIVO no espelho do AutoJur.\n// A que saiu de ATIVO fica como esta no cache; a apuracao mensal cuida dela.\nvar escolhidas = {};\n($('Selecionar Falhas').first().json.ids || []).forEach(function (id) { escolhidas[String(id)] = 1; });\nreturn $input.all().filter(function (i) {\n  var p = i.json || {};\n  return escolhidas[String(p.pasta_id)] && String(p.situacao || '') === 'ATIVO';\n});\n"
+   }
+  },
+  {
+   "id": "ec0725c1-7123-4557-9271-6dde334823eb",
+   "name": "Montar Lotes por Tribunal",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1100,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// Repescagem (proposta n. 16): mesmo codigo da apuracao, com lotes de 50 em vez de 200.\nvar LOTE = 50;\n\nvar UF = {'01':'ac','02':'al','03':'ap','04':'am','05':'ba','06':'ce','07':'dft','08':'es','09':'go','10':'ma','11':'mt','12':'ms','13':'mg','14':'pa','15':'pb','16':'pr','17':'pe','18':'pi','19':'rj','20':'rn','21':'rs','22':'ro','23':'rr','24':'sc','25':'se','26':'sp','27':'to'};\nvar MILITAR = {'13':'tjmmg','21':'tjmrs','26':'tjmsp'};\nvar TRF = {'01':1,'02':1,'03':1,'04':1,'05':1,'06':1};\n\n// Numero unico CNJ: NNNNNNN-DD.AAAA.J.TR.OOOO -> J na posicao 14, TR nas 15-16\nfunction rota(cnj) {\n  if (!cnj || cnj.length !== 20) { return null; }\n  var j = cnj.charAt(13);\n  var tr = cnj.substr(14, 2);\n  if (j === '3') { return 'stj'; }\n  if (j === '4') { return TRF[tr] ? 'trf' + String(Number(tr)) : null; }\n  if (j === '5') { return tr === '00' ? 'tst' : 'trt' + String(Number(tr)); }\n  if (j === '6') { return tr === '00' ? 'tse' : (UF[tr] ? 'tre-' + UF[tr] : null); }\n  if (j === '7') { return 'stm'; }\n  if (j === '8') { return UF[tr] ? 'tj' + UF[tr] : null; }\n  if (j === '9') { return MILITAR[tr] || null; }\n  return null; // segmento 1 (STF) e 2 (CNJ) nao integram a API Publica\n}\n\nvar pastas = $input.all().map(function (i) { return i.json; });\nvar porAlias = {};\nvar vistos = {};\nvar semNumero = 0;\nvar semRota = 0;\n\npastas.forEach(function (p) {\n  // Pasta ARQUIVADO no AutoJur entra direto na fila (proposta n. 12): nao vai ao Datajud\n  if (String(p.situacao || '') === 'ARQUIVADO') { return; }\n  var cnj = String(p.cnj || '');\n  if (cnj.length !== 20) { semNumero++; return; }\n  var a = rota(cnj);\n  if (!a) { semRota++; return; }\n  if (!porAlias[a]) { porAlias[a] = []; }\n  var chave = a + '|' + cnj;\n  if (vistos[chave]) { return; }\n  vistos[chave] = 1;\n  porAlias[a].push(cnj);\n});\n\nvar saida = [];\nObject.keys(porAlias).sort().forEach(function (a) {\n  var nums = porAlias[a];\n  for (var i = 0; i < nums.length; i += LOTE) {\n    var fatia = nums.slice(i, i + LOTE);\n    saida.push({ json: {\n      alias: a,\n      url: 'https://api-publica.datajud.cnj.jus.br/api_publica_' + a + '/_search',\n      quantidade: fatia.length,\n      corpo: JSON.stringify({\n        size: 1000,\n        _source: ['numeroProcesso', 'grau', 'classe.nome', 'orgaoJulgador.nome', 'movimentos.codigo', 'movimentos.dataHora', 'dataHoraUltimaAtualizacao'],\n        query: { bool: { filter: [{ terms: { 'numeroProcesso.keyword': fatia } }] } }\n      })\n    } });\n  }\n});\n\nif (!saida.length) {\n  return [{ json: { alias: 'nenhum', url: 'https://api-publica.datajud.cnj.jus.br/api_publica_tjsc/_search', quantidade: 0, corpo: JSON.stringify({ size: 0, query: { match_none: {} } }) } }];\n}\n\nreturn saida;\n"
+   }
+  },
+  {
+   "id": "46844428-1fe3-4818-862b-20441eb81b5b",
+   "name": "Consultar Datajud",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.5,
+   "position": [
+    1320,
+    0
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $json.url }}",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Authorization",
+       "value": "APIKey <chave_antiga>"
+      }
+     ]
+    },
+    "sendBody": true,
+    "contentType": "raw",
+    "rawContentType": "application/json",
+    "body": "={{ $json.corpo }}",
+    "options": {
+     "batching": {
+      "batch": {
+       "batchSize": 1,
+       "batchInterval": 5000
+      }
+     },
+     "timeout": 60000,
+     "response": {
+      "response": {
+       "fullResponse": true,
+       "neverError": true,
+       "responseFormat": "autodetect"
+      }
+     }
+    }
+   },
+   "onError": "continueRegularOutput"
+  },
+  {
+   "id": "adc80dcb-b392-49d7-840f-922028291d5e",
+   "name": "Separar Recusadas",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1540,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// Lotes recusados por limite (429) ou sem resposta (tempo esgotado ou conexao) ganham uma segunda rodada.\nvar recusadas = [];\n$input.all().forEach(function (i, idx) {\n  var r = i.json || {};\n  var status = (r.statusCode !== undefined && r.statusCode !== null) ? r.statusCode : 0;\n  if (status === 429 || status === 0) { recusadas.push(idx); }\n});\nreturn [{ json: { recusadas: recusadas, total_lotes: $input.all().length } }];\n"
+   }
+  },
+  {
+   "id": "0387d8b1-4b0c-4259-b783-a76e251b84e6",
+   "name": "Houve Recusa?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1760,
+    0
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "houve-recusa",
+       "leftValue": "={{ ($json.recusadas || []).length > 0 }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   }
+  },
+  {
+   "id": "93a66a37-547a-488e-b391-f0eea0a7505b",
+   "name": "Preparar Nova Consulta",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1980,
+    -160
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// Devolve para nova consulta apenas os lotes recusados na primeira rodada.\nvar lotes = $('Montar Lotes por Tribunal').all();\nvar recusadas = $input.first().json.recusadas || [];\nreturn recusadas.map(function (idx) { return { json: lotes[idx].json }; });\n"
+   }
+  },
+  {
+   "id": "4d7bcde9-0b37-43dc-b534-9af5f925cbf6",
+   "name": "Esperar 20 s",
+   "type": "n8n-nodes-base.wait",
+   "typeVersion": 1.1,
+   "position": [
+    2200,
+    -160
+   ],
+   "parameters": {
+    "resume": "timeInterval",
+    "amount": 20,
+    "unit": "seconds"
+   },
+   "webhookId": "8e2c3c77-877e-4844-9754-a76d32327eb9"
+  },
+  {
+   "id": "8d74f709-7157-4e55-80f4-04b126a9e9df",
+   "name": "Repetir Recusadas",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.5,
+   "position": [
+    2420,
+    -160
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $json.url }}",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Authorization",
+       "value": "APIKey <chave_antiga>"
+      }
+     ]
+    },
+    "sendBody": true,
+    "contentType": "raw",
+    "rawContentType": "application/json",
+    "body": "={{ $json.corpo }}",
+    "options": {
+     "batching": {
+      "batch": {
+       "batchSize": 1,
+       "batchInterval": 5000
+      }
+     },
+     "timeout": 60000,
+     "response": {
+      "response": {
+       "fullResponse": true,
+       "neverError": true,
+       "responseFormat": "autodetect"
+      }
+     }
+    }
+   },
+   "onError": "continueRegularOutput"
+  },
+  {
+   "id": "4055834c-faaf-49c7-bc14-ff31921ccff3",
+   "name": "Juntar Respostas",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2640,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// Recompoe as respostas na ordem dos lotes: primeira rodada, trocando as recusadas pela segunda.\nvar lotes = $('Montar Lotes por Tribunal').all().map(function (i) { return i.json; });\nvar primeira = $('Consultar Datajud').all().map(function (i) { return i.json; });\nvar recusadas = $('Separar Recusadas').first().json.recusadas || [];\nvar segunda = [];\nif (recusadas.length) {\n  try { segunda = $('Repetir Recusadas').all().map(function (i) { return i.json; }); } catch (e) { segunda = []; }\n}\n\nfunction situacao(r) {\n  return (r && r.statusCode !== undefined && r.statusCode !== null) ? r.statusCode : 0;\n}\n\nvar saida = [];\nfor (var i = 0; i < lotes.length; i++) {\n  var r = primeira[i] || {};\n  var tentativas = 1;\n  var k = recusadas.indexOf(i);\n  if (k >= 0 && segunda[k]) { r = segunda[k]; tentativas = 2; }\n  var cab = r.headers || {};\n  saida.push({ json: {\n    statusCode: situacao(r),\n    body: r.body,\n    alias: lotes[i].alias,\n    quantidade: lotes[i].quantidade,\n    tentativas: tentativas,\n    status_primeira: situacao(primeira[i]),\n    retry_after: cab['retry-after'] || null\n  } });\n}\nreturn saida;\n"
+   }
+  },
+  {
+   "id": "43399301-71e1-41d8-a317-bcd5e2f23506",
+   "name": "Classificar Baixas",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2860,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "var QUIETO_DIAS = 90;\nvar BAIXA = 22;\nvar REATIVACAO = 849;\nvar ARQUIVAMENTO = { 12430: 1, 246: 1 };\nvar TETO_LISTA = 500;\n// Pastas ARQUIVADO no AutoJur entram na fila direto, sem conferencia no Datajud (proposta n. 12, 04/11/2026).\n// Vao no fim da lista de candidatas, com teto proprio: o cache guarda ate 500 + 500.\nvar TETO_ARQUIVADAS = 500;\n// Desde a proposta n. 13 (05/11/2026) o painel lista todas as pastas ATIVO: as listas guardam ate 2.000 cada,\n// acima do total de pastas ATIVO, para nenhuma ficar de fora (antes 600 e 400).\nvar TETO_EXCECAO = 2000;\nvar TETO_OUTRAS = 2000;\nvar LINHAS_EMAIL = 40;\n\n// Algumas respostas do Datajud vem sem charset declarado e o n8n le os bytes UTF-8\n// como GBK, corrompendo os acentos. Cada chave abaixo e o caractere CJK que resulta\n// de um par de bytes UTF-8 de um caractere latino. Tabela gerada por codigo.\nvar MOJ = {'谩':'á','脿':'à','芒':'â','茫':'ã','盲':'ä','茅':'é','猫':'è','锚':'ê','毛':'ë','铆':'í','矛':'ì','卯':'î','茂':'ï','贸':'ó','貌':'ò','么':'ô','玫':'õ','枚':'ö','煤':'ú','霉':'ù','没':'û','眉':'ü','莽':'ç','帽':'ñ','脕':'Á','脌':'À','脗':'Â','脙':'Ã','脛':'Ä','脡':'É','脠':'È','脢':'Ê','脣':'Ë','脥':'Í','脤':'Ì','脦':'Î','脧':'Ï','脫':'Ó','脪':'Ò','脭':'Ô','脮':'Õ','脰':'Ö','脷':'Ú','脵':'Ù','脹':'Û','脺':'Ü','脟':'Ç','脩':'Ñ','陋':'ª','潞':'º','掳':'°'};\n\nfunction reparar(s) {\n  if (!s) { return s; }\n  var t = String(s);\n  var fora = '';\n  for (var i = 0; i < t.length; i++) {\n    var ch = t.charAt(i);\n    fora += (MOJ[ch] !== undefined) ? MOJ[ch] : ch;\n  }\n  return fora;\n}\n\nvar UF = {'01':'ac','02':'al','03':'ap','04':'am','05':'ba','06':'ce','07':'dft','08':'es','09':'go','10':'ma','11':'mt','12':'ms','13':'mg','14':'pa','15':'pb','16':'pr','17':'pe','18':'pi','19':'rj','20':'rn','21':'rs','22':'ro','23':'rr','24':'sc','25':'se','26':'sp','27':'to'};\nvar MILITAR = {'13':'tjmmg','21':'tjmrs','26':'tjmsp'};\nvar TRF = {'01':1,'02':1,'03':1,'04':1,'05':1,'06':1};\n\nfunction rota(cnj) {\n  if (!cnj || cnj.length !== 20) { return null; }\n  var j = cnj.charAt(13);\n  var tr = cnj.substr(14, 2);\n  if (j === '3') { return 'stj'; }\n  if (j === '4') { return TRF[tr] ? 'trf' + String(Number(tr)) : null; }\n  if (j === '5') { return tr === '00' ? 'tst' : 'trt' + String(Number(tr)); }\n  if (j === '6') { return tr === '00' ? 'tse' : (UF[tr] ? 'tre-' + UF[tr] : null); }\n  if (j === '7') { return 'stm'; }\n  if (j === '8') { return UF[tr] ? 'tj' + UF[tr] : null; }\n  if (j === '9') { return MILITAR[tr] || null; }\n  return null;\n}\n\nfunction dia(v) {\n  if (!v) { return null; }\n  var d = new Date(String(v));\n  return isNaN(d.getTime()) ? null : d;\n}\nfunction iso(d) { return d ? d.toISOString().slice(0, 10) : ''; }\nfunction br(d) { if (!d) { return ''; } var s = iso(d).split('-'); return s[2] + '/' + s[1] + '/' + s[0]; }\nfunction esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;'); }\nfunction num(n) { return Number(n || 0).toLocaleString('pt-BR'); }\nfunction fmtCnj(c) {\n  if (!c || c.length !== 20) { return c || ''; }\n  return c.substr(0, 7) + '-' + c.substr(7, 2) + '.' + c.substr(9, 4) + '.' + c.substr(13, 1) + '.' + c.substr(14, 2) + '.' + c.substr(16, 4);\n}\nfunction porDias(a, b) { return (b.dias_parado || 0) - (a.dias_parado || 0); }\n// Ano do processo no numero CNJ (NNNNNNN-DD.AAAA...); sem numero valido vai para o fim\nfunction anoProcesso(r) { var n = String(r.processo || '').replace(/[^0-9]/g, ''); return n.length === 20 ? n.substr(9, 4) : ''; }\n// Processo mais antigo primeiro; empate pelo codigo interno da pasta. A data de cadastro nao serve:\n// quase todas as pastas ARQUIVADO tem a mesma, 01/06/2022 (medicao de 04/11/2026: 362 de 374).\nfunction porAnoProcesso(a, b) {\n  var x = anoProcesso(a) || '9999', y = anoProcesso(b) || '9999';\n  if (x !== y) { return x < y ? -1 : 1; }\n  return Number(a.pasta_id) - Number(b.pasta_id);\n}\n\nvar agora = new Date();\nvar hoje = new Date();\nhoje.setUTCHours(0, 0, 0, 0);\n\nvar pastas = $('Buscar Pastas Ativas').all().map(function (i) { return i.json; });\nvar lotes = $('Montar Lotes por Tribunal').all().map(function (i) { return i.json; });\nvar respostas = $input.all().map(function (i) { return i.json; });\n\n// Apuracao anterior: base para manter candidatas de tribunal cuja consulta falhou\nvar anterior = null;\ntry { anterior = $('Ler Cache Anterior').first().json; } catch (e) { anterior = null; }\nvar candAnterior = {};\nif (anterior && anterior.candidatas_json) {\n  var listaAnt = [];\n  try { listaAnt = JSON.parse(anterior.candidatas_json) || []; } catch (e) { listaAnt = []; }\n  listaAnt.forEach(function (r) { if (r && r.pasta_id !== undefined && r.pasta_id !== null) { candAnterior[String(r.pasta_id)] = r; } });\n}\n\n// Situacao anterior das demais pastas (proposta n. 19): se a consulta falhar nesta apuracao, a pasta\n// continua em falha na consulta, mas leva o que se sabia dela na apuracao anterior, com a data de origem.\nvar ROTULO_ANTERIOR = { sem_baixa: 'sem baixa no tribunal', baixa_parcial: 'baixa em parte dos graus', reativada: 'com reativacao', recente: 'encerrada ha menos de 90 dias', nao_localizadas: 'nao localizada no Datajud' };\nfunction dataSP(iso) {\n  var d = new Date(String(iso || ''));\n  if (isNaN(d.getTime())) { return ''; }\n  try {\n    var v = {};\n    new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d).forEach(function (x) { v[x.type] = x.value; });\n    return v.day + '/' + v.month + '/' + v.year;\n  } catch (e) { var s = d.toISOString().slice(0, 10).split('-'); return s[2] + '/' + s[1] + '/' + s[0]; }\n}\nvar situacaoAnterior = {};\nfunction guardar(r, rotulo, em) { if (r && r.pasta_id !== undefined && r.pasta_id !== null && rotulo) { situacaoAnterior[String(r.pasta_id)] = { r: r, rotulo: rotulo, em: em }; } }\nif (anterior) {\n  var outrasAnt = {};\n  var excAnt = {};\n  try { outrasAnt = JSON.parse(anterior.outras_json || '{}') || {}; } catch (e) { outrasAnt = {}; }\n  try { excAnt = JSON.parse(anterior.excecoes_json || '{}') || {}; } catch (e) { excAnt = {}; }\n  var emAnt = dataSP(anterior.gerado_em);\n  ['sem_baixa', 'baixa_parcial', 'reativada', 'recente'].forEach(function (k) {\n    (outrasAnt[k] || []).forEach(function (r) { guardar(r, ROTULO_ANTERIOR[k], emAnt); });\n  });\n  (excAnt.nao_localizadas || []).forEach(function (r) { guardar(r, ROTULO_ANTERIOR.nao_localizadas, emAnt); });\n  // Falhou de novo: leva adiante a situacao que ja tinha herdado, com a data em que ela foi apurada\n  (excAnt.nao_consultadas || []).forEach(function (r) { if (r && r.situacao_anterior) { guardar(r, r.situacao_anterior, r.situacao_anterior_em || ''); } });\n}\n\nfunction numerosDoLote(lote) {\n  try {\n    var q = JSON.parse(lote.corpo || '{}');\n    return q.query.bool.filter[0].terms['numeroProcesso.keyword'] || [];\n  } catch (e) { return []; }\n}\n\nvar registros = {};\nvar falhas = [];\nvar naoConsultados = {};\nvar lotesDetalhe = [];\nrespostas.forEach(function (r, idx) {\n  var lote = lotes[idx] || {};\n  var status = (r && r.statusCode !== undefined && r.statusCode !== null) ? r.statusCode : 0;\n  var body = (r && r.body !== undefined) ? r.body : r;\n  // Tolera corpo entregue como texto\n  if (typeof body === 'string') {\n    try { body = JSON.parse(body); } catch (e) { body = null; }\n  }\n  var ok = status === 200 && body && body.hits && body.hits.hits;\n  if (lote.alias && lote.alias !== 'nenhum') {\n    lotesDetalhe.push({\n      tribunal: String(lote.alias).toUpperCase(),\n      numeros: lote.quantidade || 0,\n      status: status,\n      tentativas: (r && r.tentativas) || 1,\n      status_primeira: (r && r.status_primeira !== undefined) ? r.status_primeira : status,\n      took_ms: (ok && body.took !== undefined) ? body.took : null,\n      retry_after: (r && r.retry_after) || null\n    });\n  }\n  if (!ok) {\n    if (lote.alias && lote.alias !== 'nenhum') {\n      falhas.push({ tribunal: String(lote.alias).toUpperCase(), numeros: lote.quantidade || 0, status: status, tentativas: (r && r.tentativas) || 1 });\n      // Processo de lote que falhou nao foi consultado: nao pode virar \"nao localizado\"\n      numerosDoLote(lote).forEach(function (n) { naoConsultados[String(n)] = 1; });\n    }\n    return;\n  }\n  body.hits.hits.forEach(function (h) {\n    var s = h._source || {};\n    var n = String(s.numeroProcesso || '');\n    if (!n) { return; }\n    if (!registros[n]) { registros[n] = []; }\n    registros[n].push(s);\n  });\n});\n\nvar candidatas = [];\nvar arquivadas = [];\nvar semBaixaLista = [];\nvar parcialLista = [];\nvar reativadaLista = [];\nvar recenteLista = [];\nvar naoLocalizadas = [];\nvar naoConsultadas = [];\nvar semNumero = [];\nvar semRota = [];\nvar c = { total: 0, arquivada: 0, semNumero: 0, semRota: 0, naoLocalizada: 0, naoConsultada: 0, semBaixa: 0, parcial: 0, recente: 0, reativada: 0, candidata: 0, herdada: 0 };\n\nfunction diasDesde(brData) {\n  var p = String(brData || '').split('/');\n  if (p.length !== 3) { return null; }\n  var d = new Date(Date.UTC(Number(p[2]), Number(p[1]) - 1, Number(p[0])));\n  return isNaN(d.getTime()) ? null : Math.floor((hoje.getTime() - d.getTime()) / 86400000);\n}\n\npastas.forEach(function (p) {\n  var cnj = String(p.cnj || '');\n  var base = {\n    pasta_id: p.pasta_id,\n    localizador: p.localizador,\n    uuid: p.uuid,\n    processo: fmtCnj(cnj) || String(p.numero_cnj || ''),\n    cliente: p.cliente,\n    natureza: p.natureza,\n    instancia: p.instancia,\n    cadastro: p.cadastro\n  };\n  if (String(p.situacao || '') === 'ARQUIVADO') {\n    var ra = rota(cnj);\n    if (ra) { base.tribunal = ra.toUpperCase(); }\n    base.situacao = 'ARQUIVADO';\n    base.origem = 'arquivado';\n    base.ano_processo = anoProcesso(base);\n    base.motivo = 'Pasta em situacao ARQUIVADO no AutoJur, sem conferencia no Datajud';\n    c.arquivada++;\n    if (arquivadas.length < TETO_ARQUIVADAS) { arquivadas.push(base); }\n    return;\n  }\n  c.total++;\n  if (cnj.length !== 20) {\n    c.semNumero++;\n    if (semNumero.length < TETO_EXCECAO) { semNumero.push(base); }\n    return;\n  }\n  var a = rota(cnj);\n  if (!a) {\n    c.semRota++;\n    if (semRota.length < TETO_EXCECAO) { semRota.push(base); }\n    return;\n  }\n  base.tribunal = a.toUpperCase();\n  if (naoConsultados[cnj]) {\n    var ant = candAnterior[String(p.pasta_id)];\n    var cnjAnt = ant ? String(ant.processo || '').replace(/[^0-9]/g, '') : '';\n    if (ant && cnjAnt === cnj && ant.origem !== 'arquivado') {\n      // Mantem a candidata da apuracao anterior: a consulta deste tribunal falhou de novo\n      base.graus = ant.graus;\n      base.orgao = ant.orgao;\n      base.classe = ant.classe;\n      base.ultimo_movimento = ant.ultimo_movimento;\n      base.dias_parado = diasDesde(ant.ultimo_movimento);\n      base.herdada = true;\n      base.apurada_em = ant.apurada_em || (anterior && anterior.gerado_em ? String(anterior.gerado_em).slice(0, 10) : '');\n      base.motivo = 'Mantida da apuracao anterior: a consulta ao ' + base.tribunal + ' falhou nesta rodada';\n      c.herdada++;\n      if (candidatas.length < TETO_LISTA) { candidatas.push(base); }\n      return;\n    }\n    var sa = situacaoAnterior[String(p.pasta_id)];\n    var cnjSa = sa ? String(sa.r.processo || '').replace(/[^0-9]/g, '') : '';\n    if (sa && cnjSa === cnj) {\n      // Continua em falha na consulta; so anexa o que se sabia antes (proposta n. 19)\n      if (sa.r.graus) { base.graus = sa.r.graus; }\n      if (sa.r.orgao) { base.orgao = sa.r.orgao; }\n      if (sa.r.classe) { base.classe = sa.r.classe; }\n      if (sa.r.ultimo_movimento) { base.ultimo_movimento = sa.r.ultimo_movimento; base.dias_parado = diasDesde(sa.r.ultimo_movimento); }\n      base.situacao_anterior = sa.rotulo;\n      base.situacao_anterior_em = sa.em;\n      base.motivo = 'A consulta ao ' + base.tribunal + ' falhou nesta apuracao; na apuracao de ' + (sa.em || 'data desconhecida') + ' estava: ' + sa.rotulo;\n    }\n    c.naoConsultada++;\n    if (naoConsultadas.length < TETO_EXCECAO) { naoConsultadas.push(base); }\n    return;\n  }\n  var regs = registros[cnj];\n  if (!regs || !regs.length) {\n    c.naoLocalizada++;\n    if (naoLocalizadas.length < TETO_EXCECAO) { naoLocalizadas.push(base); }\n    return;\n  }\n  var todos = true;\n  var algum = false;\n  var reativou = false;\n  var ultimo = null;\n  var graus = [];\n  var orgao = '';\n  var classe = '';\n  regs.forEach(function (s) {\n    var temBaixa = false;\n    var ult = null;\n    (s.movimentos || []).forEach(function (m) {\n      var d = dia(m.dataHora);\n      if (!d || d > hoje) { return; }\n      if (m.codigo === BAIXA || ARQUIVAMENTO[m.codigo]) { temBaixa = true; }\n      if (m.codigo === REATIVACAO) { reativou = true; }\n      if (!ult || d > ult) { ult = d; }\n    });\n    if (temBaixa) { algum = true; } else { todos = false; }\n    graus.push(String(s.grau || '?'));\n    if (ult && (!ultimo || ult > ultimo)) { ultimo = ult; }\n    if (!orgao && s.orgaoJulgador && s.orgaoJulgador.nome) { orgao = reparar(s.orgaoJulgador.nome); }\n    if (!classe && s.classe && s.classe.nome) { classe = reparar(s.classe.nome); }\n  });\n  base.graus = graus.sort().join(', ');\n  base.orgao = orgao;\n  base.classe = classe;\n  base.ultimo_movimento = br(ultimo);\n  base.dias_parado = ultimo ? Math.floor((hoje.getTime() - ultimo.getTime()) / 86400000) : null;\n\n  // Regra de seguranca: baixa em apenas parte dos graus nao conta - pode ter subido em recurso\n  if (!todos) {\n    if (algum) {\n      c.parcial++;\n      if (parcialLista.length < TETO_OUTRAS) { parcialLista.push(base); }\n    } else {\n      c.semBaixa++;\n      if (semBaixaLista.length < TETO_OUTRAS) { semBaixaLista.push(base); }\n    }\n    return;\n  }\n  if (reativou) {\n    c.reativada++;\n    if (reativadaLista.length < TETO_OUTRAS) { reativadaLista.push(base); }\n    return;\n  }\n  if (base.dias_parado === null || base.dias_parado < QUIETO_DIAS) {\n    // Encerrada ha menos de 90 dias: guardada para a lista de pastas ATIVO do painel (proposta n. 13)\n    c.recente++;\n    if (recenteLista.length < TETO_OUTRAS) { recenteLista.push(base); }\n    return;\n  }\n  c.candidata++;\n  if (candidatas.length < TETO_LISTA) { candidatas.push(base); }\n});\n\ncandidatas.sort(porDias);\narquivadas.sort(porAnoProcesso);\nsemBaixaLista.sort(porDias);\nparcialLista.sort(porDias);\nreativadaLista.sort(porDias);\nrecenteLista.sort(porDias);\n\nvar resumo = {\n  total_ativas: c.total,\n  arquivadas: c.arquivada,\n  candidatas: c.candidata + c.herdada,\n  candidatas_novas: c.candidata,\n  candidatas_herdadas: c.herdada,\n  sem_baixa: c.semBaixa,\n  baixa_parcial: c.parcial,\n  encerrada_recente: c.recente,\n  reativada: c.reativada,\n  nao_localizada: c.naoLocalizada,\n  nao_consultada: c.naoConsultada,\n  sem_numero: c.semNumero,\n  sem_rota: c.semRota,\n  falhas_consulta: falhas,\n  quieto_dias: QUIETO_DIAS,\n  lotes: lotes.length,\n  lotes_detalhe: lotesDetalhe\n};\n\nvar totalCand = c.candidata + c.herdada;\n\nvar th = 'text-align:left;padding:7px 9px;border-bottom:1px solid #e3e6ea;font-size:11px;text-transform:uppercase;color:#6b7280';\nvar td = 'padding:7px 9px;border-bottom:1px solid #eef0f2';\nvar linhas = '';\ncandidatas.slice(0, LINHAS_EMAIL).forEach(function (r) {\n  linhas += '<tr>'\n    + '<td style=\"' + td + ';white-space:nowrap;font-size:12px\">' + esc(r.localizador || ('#' + r.pasta_id)) + '</td>'\n    + '<td style=\"' + td + ';white-space:nowrap;font-size:12px\">' + esc(r.processo) + '</td>'\n    + '<td style=\"' + td + '\">' + esc(r.cliente) + '</td>'\n    + '<td style=\"' + td + ';font-size:12px;color:#4b5563\">' + esc(r.natureza) + '</td>'\n    + '<td style=\"' + td + ';white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums\">' + num(r.dias_parado) + '</td>'\n    + '</tr>';\n});\n\nvar html = '<div style=\"font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1c2024;max-width:900px\">'\n  + '<p style=\"font-size:15px\">Conferencia mensal de baixas no tribunal.</p>'\n  + (falhas.length ? '<p style=\"font-size:14px;color:#c0392b;background:#fdecea;border:1px solid #f5c6c0;border-radius:6px;padding:10px 12px\">'\n      + '<strong>Atencao:</strong> ' + num(falhas.length) + ' ' + (falhas.length === 1 ? 'consulta ao Datajud falhou' : 'consultas ao Datajud falharam') + ' mesmo apos nova tentativa. '\n      + num(c.naoConsultada + c.herdada) + ' pastas nao foram avaliadas nesta rodada'\n      + (c.herdada ? '; ' + num(c.herdada) + ' delas eram candidatas na apuracao anterior e foram mantidas na fila' : '')\n      + '.</p>' : '')\n  + '<p style=\"font-size:15px\">De <strong>' + num(c.total) + '</strong> pastas ATIVO no AutoJur, <strong>' + num(totalCand) + '</strong> ja constam baixadas ou arquivadas no tribunal ha ' + QUIETO_DIAS + ' dias ou mais'\n  + (c.herdada ? ' (' + num(c.herdada) + ' mantidas da apuracao anterior)' : '') + '.</p>'\n  + (c.arquivada ? '<p style=\"font-size:15px\">Alem disso, <strong>' + num(c.arquivada) + '</strong> pastas estao em situacao ARQUIVADO no AutoJur. '\n      + 'Elas entram na fila sem conferencia no Datajud, ate 10 por semana alem das 15, dos processos mais antigos para os mais recentes (ano no numero CNJ). '\n      + 'As que ja receberam a tarefa ficam de fora no lancamento.</p>' : '')\n  + (totalCand ? '<table style=\"border-collapse:collapse;width:100%;font-size:13px;margin-top:14px\">'\n      + '<thead><tr style=\"background:#f8f9fb\">'\n      + '<th style=\"' + th + '\">Pasta</th><th style=\"' + th + '\">Processo</th><th style=\"' + th + '\">Cliente</th>'\n      + '<th style=\"' + th + '\">Natureza</th><th style=\"' + th + ';text-align:right\">Dias parado</th>'\n      + '</tr></thead><tbody>' + linhas + '</tbody></table>'\n      + (totalCand > LINHAS_EMAIL ? '<p style=\"font-size:12px;color:#6b7280;margin-top:10px\">Mostrando as ' + LINHAS_EMAIL + ' mais antigas. A lista completa esta no painel.</p>' : '')\n    : '<p style=\"font-size:14px;color:#6b7280\">Nenhuma pasta candidata neste ciclo.</p>')\n  + '<p style=\"font-size:13px;color:#6b7280;margin-top:18px\">'\n  + 'Sem baixa no tribunal: ' + num(c.semBaixa) + ' &nbsp;|&nbsp; '\n  + 'Baixa em apenas parte dos graus: ' + num(c.parcial) + ' &nbsp;|&nbsp; '\n  + 'Baixadas ha menos de ' + QUIETO_DIAS + ' dias: ' + num(c.recente) + ' &nbsp;|&nbsp; '\n  + 'Com reativacao posterior: ' + num(c.reativada) + '</p>'\n  + '<p style=\"font-size:13px;color:#b7791f\">'\n  + 'Inconclusivas: ' + (c.naoConsultada ? num(c.naoConsultada) + ' nao consultadas por falha na consulta, ' : '') + num(c.naoLocalizada) + ' nao localizadas no Datajud, '\n  + num(c.semNumero) + ' sem numero CNJ na pasta e ' + num(c.semRota) + ' em tribunal fora da API Publica. '\n  + 'Essas precisam de conferencia manual - nao foram classificadas.</p>'\n  + (falhas.length ? '<p style=\"font-size:13px;color:#c0392b\">Consultas que falharam nesta rodada: ' + esc(JSON.stringify(falhas)) + '</p>' : '')\n  + '<p style=\"font-size:12px;color:#9aa1ab;margin-top:22px;border-top:1px solid #eef0f2;padding-top:12px\">'\n  + 'Fonte: API Publica do Datajud (CNJ), que tem defasagem de carga de semanas. '\n  + 'Indicador de conferencia, nao prova - confirmar no processo antes de baixar a pasta. '\n  + 'O lancamento das tarefas de arquivamento e feito em blocos semanais pelo workflow AJ Baixas Lancar Tarefas.</p>'\n  + '</div>';\n\nvar assunto = (falhas.length ? 'ATENCAO: ' + num(falhas.length) + ' ' + (falhas.length === 1 ? 'consulta falhou' : 'consultas falharam') + ' - ' : '')\n  + 'Baixas no tribunal - ' + num(totalCand) + ' ' + (totalCand === 1 ? 'pasta a conferir' : 'pastas a conferir')\n  + (c.arquivada ? ' e ' + num(c.arquivada) + ' ARQUIVADO' : '');\n\nreturn [{ json: {\n  chave: 'atual',\n  gerado_em: agora.toISOString(),\n  total_candidatas: totalCand + c.arquivada,\n  resumo_json: JSON.stringify(resumo),\n  candidatas_json: JSON.stringify(candidatas.concat(arquivadas)),\n  excecoes_json: JSON.stringify({ nao_consultadas: naoConsultadas, nao_localizadas: naoLocalizadas, sem_numero: semNumero, sem_rota: semRota }),\n  outras_json: JSON.stringify({ sem_baixa: semBaixaLista, baixa_parcial: parcialLista, reativada: reativadaLista, recente: recenteLista }),\n  assunto: assunto,\n  html: html\n} }];\n"
+   }
+  },
+  {
+   "id": "442e0763-e9ad-4276-a4a0-f24bfaf39979",
+   "name": "Reler Cache",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    3080,
+    0
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "qLmXm61l7BF0ou6g",
+     "cachedResultName": "Baixas no Tribunal - cache"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "chave",
+       "condition": "eq",
+       "keyValue": "atual"
+      }
+     ]
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "id": "35201d01-a394-431d-948a-fea35cab052e",
+   "name": "Mesclar no Cache",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    3300,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "// Repescagem (proposta n. 16): junta ao cache atual o resultado das pastas consultadas de novo.\n// A classificacao vem do Classificar Baixas, copiado da apuracao sem mudanca de regra.\n// Cada pasta que respondeu sai de \"falha na consulta\" e entra na lista da sua situacao; a que falhou\n// de novo fica onde estava, com uma tentativa a mais. Nada e apagado.\nfunction safeParse(s, fb) {\n  try { return typeof s === 'string' ? JSON.parse(s) : (s || fb); }\n  catch (e) { return fb; }\n}\nfunction porDias(a, b) { return (b.dias_parado || 0) - (a.dias_parado || 0); }\n\nvar inicio = $('Selecionar Falhas').first().json;\nvar novo = $('Classificar Baixas').first().json;\nvar relido = $('Reler Cache').first();\nvar atual = (relido && relido.json) ? relido.json : {};\nvar lotes = safeParse(novo.resumo_json, {}).lotes_detalhe || [];\n\n// Chave de acesso trocada pelo CNJ: todas as consultas recusadas por autenticacao.\n// O erro para o workflow e o Vigia da Sincronizacao avisa por e-mail.\nif (lotes.length && lotes.every(function (l) { return l.status === 401 || l.status === 403; })) {\n  throw new Error('Datajud recusou a chave de acesso (HTTP 401/403) em todas as consultas da repescagem. Conferir a chave publicada em datajud-wiki.cnj.jus.br/api-publica/acesso e atualizar os nos de consulta.');\n}\n\n// Apuracao nova no meio da repescagem: nao mexe no cache\nif (!atual.gerado_em || String(atual.gerado_em) !== String(inicio.gerado_em)) { return []; }\n\nvar cand = safeParse(atual.candidatas_json, []);\nvar exc = safeParse(atual.excecoes_json, {});\nvar out = safeParse(atual.outras_json, {});\nvar res = safeParse(atual.resumo_json, {});\n['nao_consultadas', 'nao_localizadas', 'sem_numero', 'sem_rota'].forEach(function (k) { if (!exc[k]) { exc[k] = []; } });\n['sem_baixa', 'baixa_parcial', 'reativada', 'recente'].forEach(function (k) { if (!out[k]) { out[k] = []; } });\n\n// Situacao nova de cada pasta que respondeu\nvar destino = {};\nsafeParse(novo.candidatas_json, []).forEach(function (r) {\n  if (r.origem !== 'arquivado') { destino[String(r.pasta_id)] = { lista: 'candidatas', r: r }; }\n});\nvar nOut = safeParse(novo.outras_json, {});\n['sem_baixa', 'baixa_parcial', 'reativada', 'recente'].forEach(function (k) {\n  (nOut[k] || []).forEach(function (r) { destino[String(r.pasta_id)] = { lista: k, r: r }; });\n});\nvar nExc = safeParse(novo.excecoes_json, {});\n['nao_localizadas', 'sem_numero', 'sem_rota'].forEach(function (k) {\n  (nExc[k] || []).forEach(function (r) { destino[String(r.pasta_id)] = { lista: k, r: r }; });\n});\n\n// Contador do resumo de cada lista (os mesmos nomes da apuracao)\nvar CONTADOR = { candidatas: 'candidatas', sem_baixa: 'sem_baixa', baixa_parcial: 'baixa_parcial', reativada: 'reativada',\n  recente: 'encerrada_recente', nao_localizadas: 'nao_localizada', sem_numero: 'sem_numero', sem_rota: 'sem_rota' };\nvar tentadas = {};\n(inicio.ids || []).forEach(function (id) { tentadas[String(id)] = 1; });\nvar movidas = {};\nvar porTribunal = {};\nvar ficam = [];\nexc.nao_consultadas.forEach(function (r) {\n  var id = String(r.pasta_id);\n  var dst = destino[id];\n  if (!dst) {\n    if (tentadas[id]) { r.repescagem_tentativas = Number(r.repescagem_tentativas || 0) + 1; }\n    ficam.push(r);\n    return;\n  }\n  if (dst.lista === 'candidatas') { cand.push(dst.r); }\n  else if (out[dst.lista]) { out[dst.lista].push(dst.r); }\n  else { exc[dst.lista].push(dst.r); }\n  res[CONTADOR[dst.lista]] = Number(res[CONTADOR[dst.lista]] || 0) + 1;\n  if (dst.lista === 'candidatas') { res.candidatas_novas = Number(res.candidatas_novas || 0) + 1; }\n  res.nao_consultada = Number(res.nao_consultada || 0) - 1;\n  movidas[dst.lista] = (movidas[dst.lista] || 0) + 1;\n  var t = String(dst.r.tribunal || r.tribunal || '?');\n  if (!porTribunal[t]) { porTribunal[t] = {}; }\n  porTribunal[t][dst.lista] = (porTribunal[t][dst.lista] || 0) + 1;\n});\nexc.nao_consultadas = ficam;\n\nvar datajud = cand.filter(function (r) { return r.origem !== 'arquivado'; }).sort(porDias);\nvar arquivadas = cand.filter(function (r) { return r.origem === 'arquivado'; });\n['sem_baixa', 'baixa_parcial', 'reativada', 'recente'].forEach(function (k) { out[k].sort(porDias); });\n\nres.repescagem = {\n  em: new Date().toISOString(),\n  falhas_antes: inicio.falhas_antes,\n  escolhidas: (inicio.ids || []).length,\n  ativas_no_espelho: $('Buscar Pastas Ativas').all().length,\n  movidas: movidas,\n  movidas_por_tribunal: porTribunal,\n  falhas_depois: ficam.length,\n  lotes: lotes.map(function (l) { return { tribunal: l.tribunal, numeros: l.numeros, status: l.status, tentativas: l.tentativas }; })\n};\n\nreturn [{ json: {\n  chave: 'atual',\n  gerado_em: atual.gerado_em,\n  total_candidatas: Number(atual.total_candidatas || 0) + (movidas.candidatas || 0),\n  resumo_json: JSON.stringify(res),\n  candidatas_json: JSON.stringify(datajud.concat(arquivadas)),\n  excecoes_json: JSON.stringify(exc),\n  outras_json: JSON.stringify(out)\n} }];\n"
+   }
+  },
+  {
+   "id": "017cffef-d8d3-410f-a287-102a138a0e59",
+   "name": "Sticky Note f894a17b",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    416,
+    -256
+   ],
+   "parameters": {
+    "content": "## Repescagem do Datajud (proposta n. 16, 07/11/2026)\n\nRoda as 06:40, 13:10 e 19:40. Le o cache do painel e escolhe ate 300 pastas em \"falha na consulta\", as menos tentadas primeiro. Confere no espelho as que seguem ATIVO, consulta o Datajud em lotes de 50 (uma consulta a cada 5 s, segunda tentativa 20 s depois) e classifica com o codigo da apuracao mensal, copiado sem mudanca de regra.\n\nGrava no cache so a mudanca dessas pastas: a que respondeu sai da falha e vai para a sua situacao; a que falhou de novo ganha uma tentativa a mais. Pasta que ja respondeu nao e consultada de novo antes da apuracao mensal, porque os tribunais carregam o Datajud uma vez por mes.\n\nTrava: se a apuracao gravou um cache novo durante a repescagem, nada e gravado. Alerta: se todas as consultas forem recusadas por autenticacao (chave trocada pelo CNJ), o workflow para com erro e o Vigia avisa.\n\nNao envia e-mail de rotina e nao toca no AutoJur. Candidata nova entra no lancamento de segunda-feira, pela regra de sempre.\n\nDesde 02/12/2026 (proposta n. 19) o Classificar Baixas e o mesmo da apuracao, que anexa a situacao anterior a pasta em falha. Aqui isso nao muda nada: a pasta que falha de novo fica com o registro que ja tinha, e a que responde recebe a situacao nova.",
+    "color": 4,
+    "width": 3248,
+    "height": 444
+   }
+  },
+  {
+   "id": "582d0dab-b3b3-49d5-bafc-57c36f50156c",
+   "name": "Agenda 06:40 13:10 19:40",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.3,
+   "position": [
+    0,
+    -200
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "daysInterval": 1,
+       "field": "days",
+       "triggerAtHour": 6,
+       "triggerAtMinute": 40
+      },
+      {
+       "daysInterval": 1,
+       "field": "days",
+       "triggerAtHour": 13,
+       "triggerAtMinute": 10
+      },
+      {
+       "daysInterval": 1,
+       "field": "days",
+       "triggerAtHour": 19,
+       "triggerAtMinute": 40
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "9370f22d-68b6-4451-8d4a-8ef2a109a3d4",
+   "name": "Gravar Cache do Painel",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    3520,
+    0
+   ],
+   "parameters": {
+    "columns": {
+     "mappingMode": "defineBelow",
+     "matchingColumns": [
+      "chave"
+     ],
+     "schema": [
+      {
+       "canBeUsedToMatch": true,
+       "defaultMatch": true,
+       "display": true,
+       "displayName": "chave",
+       "id": "chave",
+       "required": false,
+       "type": "string"
+      },
+      {
+       "canBeUsedToMatch": false,
+       "defaultMatch": false,
+       "display": true,
+       "displayName": "gerado_em",
+       "id": "gerado_em",
+       "required": false,
+       "type": "string"
+      },
+      {
+       "canBeUsedToMatch": false,
+       "defaultMatch": false,
+       "display": true,
+       "displayName": "resumo_json",
+       "id": "resumo_json",
+       "required": false,
+       "type": "string"
+      },
+      {
+       "canBeUsedToMatch": false,
+       "defaultMatch": false,
+       "display": true,
+       "displayName": "candidatas_json",
+       "id": "candidatas_json",
+       "required": false,
+       "type": "string"
+      },
+      {
+       "canBeUsedToMatch": false,
+       "defaultMatch": false,
+       "display": true,
+       "displayName": "excecoes_json",
+       "id": "excecoes_json",
+       "required": false,
+       "type": "string"
+      },
+      {
+       "canBeUsedToMatch": false,
+       "defaultMatch": false,
+       "display": true,
+       "displayName": "outras_json",
+       "id": "outras_json",
+       "required": false,
+       "type": "string"
+      },
+      {
+       "canBeUsedToMatch": false,
+       "defaultMatch": false,
+       "display": true,
+       "displayName": "total_candidatas",
+       "id": "total_candidatas",
+       "required": false,
+       "type": "number"
+      }
+     ],
+     "value": {
+      "candidatas_json": "={{ $json.candidatas_json }}",
+      "chave": "atual",
+      "excecoes_json": "={{ $json.excecoes_json }}",
+      "gerado_em": "={{ $json.gerado_em }}",
+      "outras_json": "={{ $json.outras_json }}",
+      "resumo_json": "={{ $json.resumo_json }}",
+      "total_candidatas": "={{ $json.total_candidatas }}"
+     }
+    },
+    "dataTableId": {
+     "__rl": true,
+     "cachedResultName": "Baixas no Tribunal - cache",
+     "mode": "id",
+     "value": "qLmXm61l7BF0ou6g"
+    },
+    "filters": {
+     "conditions": [
+      {
+       "condition": "eq",
+       "keyName": "chave",
+       "keyValue": "atual"
+      }
+     ]
+    },
+    "matchType": "allConditions",
+    "operation": "upsert",
+    "options": {},
+    "resource": "row"
+   }
+  }
+ ],
+ "connections": {
+  "Ler Cache Anterior": {
+   "main": [
+    [
+     {
+      "node": "Selecionar Falhas",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Selecionar Falhas": {
+   "main": [
+    [
+     {
+      "node": "Ler Espelho",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ler Espelho": {
+   "main": [
+    [
+     {
+      "node": "Buscar Pastas Ativas",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Buscar Pastas Ativas": {
+   "main": [
+    [
+     {
+      "node": "Montar Lotes por Tribunal",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Montar Lotes por Tribunal": {
+   "main": [
+    [
+     {
+      "node": "Consultar Datajud",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Consultar Datajud": {
+   "main": [
+    [
+     {
+      "node": "Separar Recusadas",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Separar Recusadas": {
+   "main": [
+    [
+     {
+      "node": "Houve Recusa?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Houve Recusa?": {
+   "main": [
+    [
+     {
+      "node": "Preparar Nova Consulta",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Juntar Respostas",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Preparar Nova Consulta": {
+   "main": [
+    [
+     {
+      "node": "Esperar 20 s",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Esperar 20 s": {
+   "main": [
+    [
+     {
+      "node": "Repetir Recusadas",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Repetir Recusadas": {
+   "main": [
+    [
+     {
+      "node": "Juntar Respostas",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Juntar Respostas": {
+   "main": [
+    [
+     {
+      "node": "Classificar Baixas",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Classificar Baixas": {
+   "main": [
+    [
+     {
+      "node": "Reler Cache",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Reler Cache": {
+   "main": [
+    [
+     {
+      "node": "Mesclar no Cache",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Executar Repescagem Manual": {
+   "main": [
+    [
+     {
+      "node": "Ler Cache Anterior",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Agenda 06:40 13:10 19:40": {
+   "main": [
+    [
+     {
+      "node": "Ler Cache Anterior",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mesclar no Cache": {
+   "main": [
+    [
+     {
+      "node": "Gravar Cache do Painel",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "nodeGroups": [],
+ "settings": {
+  "executionOrder": "v1",
+  "availableInMCP": true,
+  "timezone": "America/Sao_Paulo",
+  "executionTimeout": 300,
+  "errorWorkflow": "6Izcz8cZ0gIYnMqV"
+ },
+ "staticData": {
+  "node:Agenda 06:40 13:10 19:40": {
+   "recurrenceRules": [
+    null,
+    null,
+    null
+   ],
+   "recurrenceRuleSignatures": [
+    null,
+    null,
+    null
+   ]
+  }
+ },
+ "pinData": null,
+ "meta": {
+  "aiBuilderAssisted": true,
+  "builderVariant": "mcp"
+ },
+ "tags": [],
+ "shared": [
+  {
+   "role": "workflow:owner",
+   "workflowId": "BypitXl0tl1filbz",
+   "projectId": "YTNBPXrgj2jBg2vm",
+   "project": {
+    "id": "YTNBPXrgj2jBg2vm",
+    "name": "Fábio Schramm <fabio@hsadv.adv.br>",
+    "type": "personal",
+    "icon": null,
+    "description": null,
+    "customTelemetryTags": [],
+    "creatorId": "a6300af5-7341-4a8f-8151-f14d729bfdd8",
+    "createdAt": "2026-07-15T23:25:36.688Z",
+    "updatedAt": "2026-07-15T23:25:46.076Z"
+   },
+   "createdAt": "2026-11-06T16:30:08.771Z",
+   "updatedAt": "2026-11-06T16:30:08.771Z"
+  }
+ ],
+ "activeVersion": {
+  "versionId": "1ec1b91c-bfac-4d82-bea4-cd01ac107c05",
+  "workflowId": "BypitXl0tl1filbz",
+  "nodes": [
+   {
+    "id": "9ab1984b-f932-4b6f-a0cc-e4504ddfac78",
+    "name": "Executar Repescagem Manual",
+    "type": "n8n-nodes-base.manualTrigger",
+    "typeVersion": 1,
+    "position": [
+     0,
+     0
+    ],
+    "parameters": {}
+   },
+   {
+    "id": "ce5ccfdd-aed2-4abb-87f8-b1db0801b597",
+    "name": "Ler Cache Anterior",
+    "type": "n8n-nodes-base.dataTable",
+    "typeVersion": 1.1,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "resource": "row",
+     "operation": "get",
+     "dataTableId": {
+      "__rl": true,
+      "mode": "id",
+      "value": "qLmXm61l7BF0ou6g",
+      "cachedResultName": "Baixas no Tribunal - cache"
+     },
+     "matchType": "allConditions",
+     "filters": {
+      "conditions": [
+       {
+        "keyName": "chave",
+        "condition": "eq",
+        "keyValue": "atual"
+       }
+      ]
+     },
+     "returnAll": true
+    },
+    "executeOnce": true,
+    "alwaysOutputData": true
+   },
+   {
+    "id": "30c94113-2fa6-496a-8b90-ede6ce8b9dec",
+    "name": "Selecionar Falhas",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     440,
+     0
+    ],
+    "parameters": {
+     "mode": "runOnceForAllItems",
+     "language": "javaScript",
+     "jsCode": "// Repescagem (proposta n. 16): escolhe as pastas que ficaram com falha na consulta ao Datajud.\n// Ate 300 por rodada; as menos tentadas primeiro, para nenhuma ficar presa atras das que falham sempre.\n// Pasta que ja respondeu nao volta aqui: so a apuracao mensal consulta de novo (carga mensal dos tribunais).\nvar MAX_POR_RODADA = 300;\n\nfunction safeParse(s, fb) {\n  try { return typeof s === 'string' ? JSON.parse(s) : (s || fb); }\n  catch (e) { return fb; }\n}\n\nvar linha = $('Ler Cache Anterior').first();\nvar d = (linha && linha.json) ? linha.json : {};\nvar exc = safeParse(d.excecoes_json, {});\nvar falhas = (exc.nao_consultadas || []).map(function (r, i) {\n  return { id: String(r.pasta_id), tentativas: Number(r.repescagem_tentativas || 0), ordem: i };\n});\nif (!d.gerado_em || !falhas.length) { return []; }\nfalhas.sort(function (a, b) { return (a.tentativas - b.tentativas) || (a.ordem - b.ordem); });\nreturn [{ json: { gerado_em: d.gerado_em, falhas_antes: falhas.length, ids: falhas.slice(0, MAX_POR_RODADA).map(function (f) { return f.id; }) } }];\n"
+    }
+   },
+   {
+    "id": "72f8a15d-948f-4a93-9fbd-e4fde767a4b6",
+    "name": "Ler Espelho",
+    "type": "n8n-nodes-base.postgres",
+    "typeVersion": 2.7,
+    "position": [
+     660,
+     0
+    ],
+    "parameters": {
+     "operation": "executeQuery",
+     "query": "select p.pasta_id, coalesce(p.numero_cnj, '') as numero_cnj, regexp_replace(coalesce(p.numero_cnj, ''), '[^0-9]', '', 'g') as cnj, coalesce(p.cliente_nome, '') as cliente, coalesce(p.natureza, '(sem natureza)') as natureza, coalesce(p.instancia, '') as instancia, coalesce(p.localizador, '') as localizador, coalesce(p.uuid, '') as uuid, to_char(p.data_cadastro, 'DD/MM/YYYY') as cadastro, coalesce(p.situacao_pasta, '') as situacao from esp.pasta p where p.situacao_pasta in ('ATIVO', 'ARQUIVADO') order by p.pasta_id;",
+     "options": {}
+    },
+    "credentials": {
+     "postgres": {
+      "id": "lbookMl7yMAJEkpW",
+      "name": "Postgres - Espelho AutoJur"
+     }
+    }
+   },
+   {
+    "id": "fdac1657-6201-48b6-b441-d12fc127de6c",
+    "name": "Buscar Pastas Ativas",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     880,
+     0
+    ],
+    "parameters": {
+     "mode": "runOnceForAllItems",
+     "language": "javaScript",
+     "jsCode": "// So as pastas escolhidas para a repescagem que continuam ATIVO no espelho do AutoJur.\n// A que saiu de ATIVO fica como esta no cache; a apuracao mensal cuida dela.\nvar escolhidas = {};\n($('Selecionar Falhas').first().json.ids || []).forEach(function (id) { escolhidas[String(id)] = 1; });\nreturn $input.all().filter(function (i) {\n  var p = i.json || {};\n  return escolhidas[String(p.pasta_id)] && String(p.situacao || '') === 'ATIVO';\n});\n"
+    }
+   },
+   {
+    "id": "ec0725c1-7123-4557-9271-6dde334823eb",
+    "name": "Montar Lotes por Tribunal",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     1100,
+     0
+    ],
+    "parameters": {
+     "mode": "runOnceForAllItems",
+     "language": "javaScript",
+     "jsCode": "// Repescagem (proposta n. 16): mesmo codigo da apuracao, com lotes de 50 em vez de 200.\nvar LOTE = 50;\n\nvar UF = {'01':'ac','02':'al','03':'ap','04':'am','05':'ba','06':'ce','07':'dft','08':'es','09':'go','10':'ma','11':'mt','12':'ms','13':'mg','14':'pa','15':'pb','16':'pr','17':'pe','18':'pi','19':'rj','20':'rn','21':'rs','22':'ro','23':'rr','24':'sc','25':'se','26':'sp','27':'to'};\nvar MILITAR = {'13':'tjmmg','21':'tjmrs','26':'tjmsp'};\nvar TRF = {'01':1,'02':1,'03':1,'04':1,'05':1,'06':1};\n\n// Numero unico CNJ: NNNNNNN-DD.AAAA.J.TR.OOOO -> J na posicao 14, TR nas 15-16\nfunction rota(cnj) {\n  if (!cnj || cnj.length !== 20) { return null; }\n  var j = cnj.charAt(13);\n  var tr = cnj.substr(14, 2);\n  if (j === '3') { return 'stj'; }\n  if (j === '4') { return TRF[tr] ? 'trf' + String(Number(tr)) : null; }\n  if (j === '5') { return tr === '00' ? 'tst' : 'trt' + String(Number(tr)); }\n  if (j === '6') { return tr === '00' ? 'tse' : (UF[tr] ? 'tre-' + UF[tr] : null); }\n  if (j === '7') { return 'stm'; }\n  if (j === '8') { return UF[tr] ? 'tj' + UF[tr] : null; }\n  if (j === '9') { return MILITAR[tr] || null; }\n  return null; // segmento 1 (STF) e 2 (CNJ) nao integram a API Publica\n}\n\nvar pastas = $input.all().map(function (i) { return i.json; });\nvar porAlias = {};\nvar vistos = {};\nvar semNumero = 0;\nvar semRota = 0;\n\npastas.forEach(function (p) {\n  // Pasta ARQUIVADO no AutoJur entra direto na fila (proposta n. 12): nao vai ao Datajud\n  if (String(p.situacao || '') === 'ARQUIVADO') { return; }\n  var cnj = String(p.cnj || '');\n  if (cnj.length !== 20) { semNumero++; return; }\n  var a = rota(cnj);\n  if (!a) { semRota++; return; }\n  if (!porAlias[a]) { porAlias[a] = []; }\n  var chave = a + '|' + cnj;\n  if (vistos[chave]) { return; }\n  vistos[chave] = 1;\n  porAlias[a].push(cnj);\n});\n\nvar saida = [];\nObject.keys(porAlias).sort().forEach(function (a) {\n  var nums = porAlias[a];\n  for (var i = 0; i < nums.length; i += LOTE) {\n    var fatia = nums.slice(i, i + LOTE);\n    saida.push({ json: {\n      alias: a,\n      url: 'https://api-publica.datajud.cnj.jus.br/api_publica_' + a + '/_search',\n      quantidade: fatia.length,\n      corpo: JSON.stringify({\n        size: 1000,\n        _source: ['numeroProcesso', 'grau', 'classe.nome', 'orgaoJulgador.nome', 'movimentos.codigo', 'movimentos.dataHora', 'dataHoraUltimaAtualizacao'],\n        query: { bool: { filter: [{ terms: { 'numeroProcesso.keyword': fatia } }] } }\n      })\n    } });\n  }\n});\n\nif (!saida.length) {\n  return [{ json: { alias: 'nenhum', url: 'https://api-publica.datajud.cnj.jus.br/api_publica_tjsc/_search', quantidade: 0, corpo: JSON.stringify({ size: 0, query: { match_none: {} } }) } }];\n}\n\nreturn saida;\n"
+    }
+   },
+   {
+    "id": "46844428-1fe3-4818-862b-20441eb81b5b",
+    "name": "Consultar Datajud",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.5,
+    "position": [
+     1320,
+     0
+    ],
+    "parameters": {
+     "method": "POST",
+     "url": "={{ $json.url }}",
+     "sendHeaders": true,
+     "headerParameters": {
+      "parameters": [
+       {
+        "name": "Authorization",
+        "value": "APIKey <chave_antiga>"
+       }
+      ]
+     },
+     "sendBody": true,
+     "contentType": "raw",
+     "rawContentType": "application/json",
+     "body": "={{ $json.corpo }}",
+     "options": {
+      "batching": {
+       "batch": {
+        "batchSize": 1,
+        "batchInterval": 5000
+       }
+      },
+      "timeout": 60000,
+      "response": {
+       "response": {
+        "fullResponse": true,
+        "neverError": true,
+        "responseFormat": "autodetect"
+       }
+      }
+     }
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "adc80dcb-b392-49d7-840f-922028291d5e",
+    "name": "Separar Recusadas",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     1540,
+     0
+    ],
+    "parameters": {
+     "mode": "runOnceForAllItems",
+     "language": "javaScript",
+     "jsCode": "// Lotes recusados por limite (429) ou sem resposta (tempo esgotado ou conexao) ganham uma segunda rodada.\nvar recusadas = [];\n$input.all().forEach(function (i, idx) {\n  var r = i.json || {};\n  var status = (r.statusCode !== undefined && r.statusCode !== null) ? r.statusCode : 0;\n  if (status === 429 || status === 0) { recusadas.push(idx); }\n});\nreturn [{ json: { recusadas: recusadas, total_lotes: $input.all().length } }];\n"
+    }
+   },
+   {
+    "id": "0387d8b1-4b0c-4259-b783-a76e251b84e6",
+    "name": "Houve Recusa?",
+    "type": "n8n-nodes-base.if",
+    "typeVersion": 2.2,
+    "position": [
+     1760,
+     0
+    ],
+    "parameters": {
+     "conditions": {
+      "options": {
+       "caseSensitive": true,
+       "leftValue": "",
+       "typeValidation": "loose",
+       "version": 2
+      },
+      "conditions": [
+       {
+        "id": "houve-recusa",
+        "leftValue": "={{ ($json.recusadas || []).length > 0 }}",
+        "rightValue": "",
+        "operator": {
+         "type": "boolean",
+         "operation": "true",
+         "singleValue": true
+        }
+       }
+      ],
+      "combinator": "and"
+     },
+     "options": {}
+    }
+   },
+   {
+    "id": "93a66a37-547a-488e-b391-f0eea0a7505b",
+    "name": "Preparar Nova Consulta",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     1980,
+     -160
+    ],
+    "parameters": {
+     "mode": "runOnceForAllItems",
+     "language": "javaScript",
+     "jsCode": "// Devolve para nova consulta apenas os lotes recusados na primeira rodada.\nvar lotes = $('Montar Lotes por Tribunal').all();\nvar recusadas = $input.first().json.recusadas || [];\nreturn recusadas.map(function (idx) { return { json: lotes[idx].json }; });\n"
+    }
+   },
+   {
+    "id": "4d7bcde9-0b37-43dc-b534-9af5f925cbf6",
+    "name": "Esperar 20 s",
+    "type": "n8n-nodes-base.wait",
+    "typeVersion": 1.1,
+    "position": [
+     2200,
+     -160
+    ],
+    "parameters": {
+     "resume": "timeInterval",
+     "amount": 20,
+     "unit": "seconds"
+    },
+    "webhookId": "8e2c3c77-877e-4844-9754-a76d32327eb9"
+   },
+   {
+    "id": "8d74f709-7157-4e55-80f4-04b126a9e9df",
+    "name": "Repetir Recusadas",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.5,
+    "position": [
+     2420,
+     -160
+    ],
+    "parameters": {
+     "method": "POST",
+     "url": "={{ $json.url }}",
+     "sendHeaders": true,
+     "headerParameters": {
+      "parameters": [
+       {
+        "name": "Authorization",
+        "value": "APIKey <chave_antiga>"
+       }
+      ]
+     },
+     "sendBody": true,
+     "contentType": "raw",
+     "rawContentType": "application/json",
+     "body": "={{ $json.corpo }}",
+     "options": {
+      "batching": {
+       "batch": {
+        "batchSize": 1,
+        "batchInterval": 5000
+       }
+      },
+      "timeout": 60000,
+      "response": {
+       "response": {
+        "fullResponse": true,
+        "neverError": true,
+        "responseFormat": "autodetect"
+       }
+      }
+     }
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "4055834c-faaf-49c7-bc14-ff31921ccff3",
+    "name": "Juntar Respostas",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     2640,
+     0
+    ],
+    "parameters": {
+     "mode": "runOnceForAllItems",
+     "language": "javaScript",
+     "jsCode": "// Recompoe as respostas na ordem dos lotes: primeira rodada, trocando as recusadas pela segunda.\nvar lotes = $('Montar Lotes por Tribunal').all().map(function (i) { return i.json; });\nvar primeira = $('Consultar Datajud').all().map(function (i) { return i.json; });\nvar recusadas = $('Separar Recusadas').first().json.recusadas || [];\nvar segunda = [];\nif (recusadas.length) {\n  try { segunda = $('Repetir Recusadas').all().map(function (i) { return i.json; }); } catch (e) { segunda = []; }\n}\n\nfunction situacao(r) {\n  return (r && r.statusCode !== undefined && r.statusCode !== null) ? r.statusCode : 0;\n}\n\nvar saida = [];\nfor (var i = 0; i < lotes.length; i++) {\n  var r = primeira[i] || {};\n  var tentativas = 1;\n  var k = recusadas.indexOf(i);\n  if (k >= 0 && segunda[k]) { r = segunda[k]; tentativas = 2; }\n  var cab = r.headers || {};\n  saida.push({ json: {\n    statusCode: situacao(r),\n    body: r.body,\n    alias: lotes[i].alias,\n    quantidade: lotes[i].quantidade,\n    tentativas: tentativas,\n    status_primeira: situacao(primeira[i]),\n    retry_after: cab['retry-after'] || null\n  } });\n}\nreturn saida;\n"
+    }
+   },
+   {
+    "id": "43399301-71e1-41d8-a317-bcd5e2f23506",
+    "name": "Classificar Baixas",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     2860,
+     0
+    ],
+    "parameters": {
+     "mode": "runOnceForAllItems",
+     "language": "javaScript",
+     "jsCode": "var QUIETO_DIAS = 90;\nvar BAIXA = 22;\nvar REATIVACAO = 849;\nvar ARQUIVAMENTO = { 12430: 1, 246: 1 };\nvar TETO_LISTA = 500;\n// Pastas ARQUIVADO no AutoJur entram na fila direto, sem conferencia no Datajud (proposta n. 12, 04/11/2026).\n// Vao no fim da lista de candidatas, com teto proprio: o cache guarda ate 500 + 500.\nvar TETO_ARQUIVADAS = 500;\n// Desde a proposta n. 13 (05/11/2026) o painel lista todas as pastas ATIVO: as listas guardam ate 2.000 cada,\n// acima do total de pastas ATIVO, para nenhuma ficar de fora (antes 600 e 400).\nvar TETO_EXCECAO = 2000;\nvar TETO_OUTRAS = 2000;\nvar LINHAS_EMAIL = 40;\n\n// Algumas respostas do Datajud vem sem charset declarado e o n8n le os bytes UTF-8\n// como GBK, corrompendo os acentos. Cada chave abaixo e o caractere CJK que resulta\n// de um par de bytes UTF-8 de um caractere latino. Tabela gerada por codigo.\nvar MOJ = {'谩':'á','脿':'à','芒':'â','茫':'ã','盲':'ä','茅':'é','猫':'è','锚':'ê','毛':'ë','铆':'í','矛':'ì','卯':'î','茂':'ï','贸':'ó','貌':'ò','么':'ô','玫':'õ','枚':'ö','煤':'ú','霉':'ù','没':'û','眉':'ü','莽':'ç','帽':'ñ','脕':'Á','脌':'À','脗':'Â','脙':'Ã','脛':'Ä','脡':'É','脠':'È','脢':'Ê','脣':'Ë','脥':'Í','脤':'Ì','脦':'Î','脧':'Ï','脫':'Ó','脪':'Ò','脭':'Ô','脮':'Õ','脰':'Ö','脷':'Ú','脵':'Ù','脹':'Û','脺':'Ü','脟':'Ç','脩':'Ñ','陋':'ª','潞':'º','掳':'°'};\n\nfunction reparar(s) {\n  if (!s) { return s; }\n  var t = String(s);\n  var fora = '';\n  for (var i = 0; i < t.length; i++) {\n    var ch = t.charAt(i);\n    fora += (MOJ[ch] !== undefined) ? MOJ[ch] : ch;\n  }\n  return fora;\n}\n\nvar UF = {'01':'ac','02':'al','03':'ap','04':'am','05':'ba','06':'ce','07':'dft','08':'es','09':'go','10':'ma','11':'mt','12':'ms','13':'mg','14':'pa','15':'pb','16':'pr','17':'pe','18':'pi','19':'rj','20':'rn','21':'rs','22':'ro','23':'rr','24':'sc','25':'se','26':'sp','27':'to'};\nvar MILITAR = {'13':'tjmmg','21':'tjmrs','26':'tjmsp'};\nvar TRF = {'01':1,'02':1,'03':1,'04':1,'05':1,'06':1};\n\nfunction rota(cnj) {\n  if (!cnj || cnj.length !== 20) { return null; }\n  var j = cnj.charAt(13);\n  var tr = cnj.substr(14, 2);\n  if (j === '3') { return 'stj'; }\n  if (j === '4') { return TRF[tr] ? 'trf' + String(Number(tr)) : null; }\n  if (j === '5') { return tr === '00' ? 'tst' : 'trt' + String(Number(tr)); }\n  if (j === '6') { return tr === '00' ? 'tse' : (UF[tr] ? 'tre-' + UF[tr] : null); }\n  if (j === '7') { return 'stm'; }\n  if (j === '8') { return UF[tr] ? 'tj' + UF[tr] : null; }\n  if (j === '9') { return MILITAR[tr] || null; }\n  return null;\n}\n\nfunction dia(v) {\n  if (!v) { return null; }\n  var d = new Date(String(v));\n  return isNaN(d.getTime()) ? null : d;\n}\nfunction iso(d) { return d ? d.toISOString().slice(0, 10) : ''; }\nfunction br(d) { if (!d) { return ''; } var s = iso(d).split('-'); return s[2] + '/' + s[1] + '/' + s[0]; }\nfunction esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;'); }\nfunction num(n) { return Number(n || 0).toLocaleString('pt-BR'); }\nfunction fmtCnj(c) {\n  if (!c || c.length !== 20) { return c || ''; }\n  return c.substr(0, 7) + '-' + c.substr(7, 2) + '.' + c.substr(9, 4) + '.' + c.substr(13, 1) + '.' + c.substr(14, 2) + '.' + c.substr(16, 4);\n}\nfunction porDias(a, b) { return (b.dias_parado || 0) - (a.dias_parado || 0); }\n// Ano do processo no numero CNJ (NNNNNNN-DD.AAAA...); sem numero valido vai para o fim\nfunction anoProcesso(r) { var n = String(r.processo || '').replace(/[^0-9]/g, ''); return n.length === 20 ? n.substr(9, 4) : ''; }\n// Processo mais antigo primeiro; empate pelo codigo interno da pasta. A data de cadastro nao serve:\n// quase todas as pastas ARQUIVADO tem a mesma, 01/06/2022 (medicao de 04/11/2026: 362 de 374).\nfunction porAnoProcesso(a, b) {\n  var x = anoProcesso(a) || '9999', y = anoProcesso(b) || '9999';\n  if (x !== y) { return x < y ? -1 : 1; }\n  return Number(a.pasta_id) - Number(b.pasta_id);\n}\n\nvar agora = new Date();\nvar hoje = new Date();\nhoje.setUTCHours(0, 0, 0, 0);\n\nvar pastas = $('Buscar Pastas Ativas').all().map(function (i) { return i.json; });\nvar lotes = $('Montar Lotes por Tribunal').all().map(function (i) { return i.json; });\nvar respostas = $input.all().map(function (i) { return i.json; });\n\n// Apuracao anterior: base para manter candidatas de tribunal cuja consulta falhou\nvar anterior = null;\ntry { anterior = $('Ler Cache Anterior').first().json; } catch (e) { anterior = null; }\nvar candAnterior = {};\nif (anterior && anterior.candidatas_json) {\n  var listaAnt = [];\n  try { listaAnt = JSON.parse(anterior.candidatas_json) || []; } catch (e) { listaAnt = []; }\n  listaAnt.forEach(function (r) { if (r && r.pasta_id !== undefined && r.pasta_id !== null) { candAnterior[String(r.pasta_id)] = r; } });\n}\n\n// Situacao anterior das demais pastas (proposta n. 19): se a consulta falhar nesta apuracao, a pasta\n// continua em falha na consulta, mas leva o que se sabia dela na apuracao anterior, com a data de origem.\nvar ROTULO_ANTERIOR = { sem_baixa: 'sem baixa no tribunal', baixa_parcial: 'baixa em parte dos graus', reativada: 'com reativacao', recente: 'encerrada ha menos de 90 dias', nao_localizadas: 'nao localizada no Datajud' };\nfunction dataSP(iso) {\n  var d = new Date(String(iso || ''));\n  if (isNaN(d.getTime())) { return ''; }\n  try {\n    var v = {};\n    new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d).forEach(function (x) { v[x.type] = x.value; });\n    return v.day + '/' + v.month + '/' + v.year;\n  } catch (e) { var s = d.toISOString().slice(0, 10).split('-'); return s[2] + '/' + s[1] + '/' + s[0]; }\n}\nvar situacaoAnterior = {};\nfunction guardar(r, rotulo, em) { if (r && r.pasta_id !== undefined && r.pasta_id !== null && rotulo) { situacaoAnterior[String(r.pasta_id)] = { r: r, rotulo: rotulo, em: em }; } }\nif (anterior) {\n  var outrasAnt = {};\n  var excAnt = {};\n  try { outrasAnt = JSON.parse(anterior.outras_json || '{}') || {}; } catch (e) { outrasAnt = {}; }\n  try { excAnt = JSON.parse(anterior.excecoes_json || '{}') || {}; } catch (e) { excAnt = {}; }\n  var emAnt = dataSP(anterior.gerado_em);\n  ['sem_baixa', 'baixa_parcial', 'reativada', 'recente'].forEach(function (k) {\n    (outrasAnt[k] || []).forEach(function (r) { guardar(r, ROTULO_ANTERIOR[k], emAnt); });\n  });\n  (excAnt.nao_localizadas || []).forEach(function (r) { guardar(r, ROTULO_ANTERIOR.nao_localizadas, emAnt); });\n  // Falhou de novo: leva adiante a situacao que ja tinha herdado, com a data em que ela foi apurada\n  (excAnt.nao_consultadas || []).forEach(function (r) { if (r && r.situacao_anterior) { guardar(r, r.situacao_anterior, r.situacao_anterior_em || ''); } });\n}\n\nfunction numerosDoLote(lote) {\n  try {\n    var q = JSON.parse(lote.corpo || '{}');\n    return q.query.bool.filter[0].terms['numeroProcesso.keyword'] || [];\n  } catch (e) { return []; }\n}\n\nvar registros = {};\nvar falhas = [];\nvar naoConsultados = {};\nvar lotesDetalhe = [];\nrespostas.forEach(function (r, idx) {\n  var lote = lotes[idx] || {};\n  var status = (r && r.statusCode !== undefined && r.statusCode !== null) ? r.statusCode : 0;\n  var body = (r && r.body !== undefined) ? r.body : r;\n  // Tolera corpo entregue como texto\n  if (typeof body === 'string') {\n    try { body = JSON.parse(body); } catch (e) { body = null; }\n  }\n  var ok = status === 200 && body && body.hits && body.hits.hits;\n  if (lote.alias && lote.alias !== 'nenhum') {\n    lotesDetalhe.push({\n      tribunal: String(lote.alias).toUpperCase(),\n      numeros: lote.quantidade || 0,\n      status: status,\n      tentativas: (r && r.tentativas) || 1,\n      status_primeira: (r && r.status_primeira !== undefined) ? r.status_primeira : status,\n      took_ms: (ok && body.took !== undefined) ? body.took : null,\n      retry_after: (r && r.retry_after) || null\n    });\n  }\n  if (!ok) {\n    if (lote.alias && lote.alias !== 'nenhum') {\n      falhas.push({ tribunal: String(lote.alias).toUpperCase(), numeros: lote.quantidade || 0, status: status, tentativas: (r && r.tentativas) || 1 });\n      // Processo de lote que falhou nao foi consultado: nao pode virar \"nao localizado\"\n      numerosDoLote(lote).forEach(function (n) { naoConsultados[String(n)] = 1; });\n    }\n    return;\n  }\n  body.hits.hits.forEach(function (h) {\n    var s = h._source || {};\n    var n = String(s.numeroProcesso || '');\n    if (!n) { return; }\n    if (!registros[n]) { registros[n] = []; }\n    registros[n].push(s);\n  });\n});\n\nvar candidatas = [];\nvar arquivadas = [];\nvar semBaixaLista = [];\nvar parcialLista = [];\nvar reativadaLista = [];\nvar recenteLista = [];\nvar naoLocalizadas = [];\nvar naoConsultadas = [];\nvar semNumero = [];\nvar semRota = [];\nvar c = { total: 0, arquivada: 0, semNumero: 0, semRota: 0, naoLocalizada: 0, naoConsultada: 0, semBaixa: 0, parcial: 0, recente: 0, reativada: 0, candidata: 0, herdada: 0 };\n\nfunction diasDesde(brData) {\n  var p = String(brData || '').split('/');\n  if (p.length !== 3) { return null; }\n  var d = new Date(Date.UTC(Number(p[2]), Number(p[1]) - 1, Number(p[0])));\n  return isNaN(d.getTime()) ? null : Math.floor((hoje.getTime() - d.getTime()) / 86400000);\n}\n\npastas.forEach(function (p) {\n  var cnj = String(p.cnj || '');\n  var base = {\n    pasta_id: p.pasta_id,\n    localizador: p.localizador,\n    uuid: p.uuid,\n    processo: fmtCnj(cnj) || String(p.numero_cnj || ''),\n    cliente: p.cliente,\n    natureza: p.natureza,\n    instancia: p.instancia,\n    cadastro: p.cadastro\n  };\n  if (String(p.situacao || '') === 'ARQUIVADO') {\n    var ra = rota(cnj);\n    if (ra) { base.tribunal = ra.toUpperCase(); }\n    base.situacao = 'ARQUIVADO';\n    base.origem = 'arquivado';\n    base.ano_processo = anoProcesso(base);\n    base.motivo = 'Pasta em situacao ARQUIVADO no AutoJur, sem conferencia no Datajud';\n    c.arquivada++;\n    if (arquivadas.length < TETO_ARQUIVADAS) { arquivadas.push(base); }\n    return;\n  }\n  c.total++;\n  if (cnj.length !== 20) {\n    c.semNumero++;\n    if (semNumero.length < TETO_EXCECAO) { semNumero.push(base); }\n    return;\n  }\n  var a = rota(cnj);\n  if (!a) {\n    c.semRota++;\n    if (semRota.length < TETO_EXCECAO) { semRota.push(base); }\n    return;\n  }\n  base.tribunal = a.toUpperCase();\n  if (naoConsultados[cnj]) {\n    var ant = candAnterior[String(p.pasta_id)];\n    var cnjAnt = ant ? String(ant.processo || '').replace(/[^0-9]/g, '') : '';\n    if (ant && cnjAnt === cnj && ant.origem !== 'arquivado') {\n      // Mantem a candidata da apuracao anterior: a consulta deste tribunal falhou de novo\n      base.graus = ant.graus;\n      base.orgao = ant.orgao;\n      base.classe = ant.classe;\n      base.ultimo_movimento = ant.ultimo_movimento;\n      base.dias_parado = diasDesde(ant.ultimo_movimento);\n      base.herdada = true;\n      base.apurada_em = ant.apurada_em || (anterior && anterior.gerado_em ? String(anterior.gerado_em).slice(0, 10) : '');\n      base.motivo = 'Mantida da apuracao anterior: a consulta ao ' + base.tribunal + ' falhou nesta rodada';\n      c.herdada++;\n      if (candidatas.length < TETO_LISTA) { candidatas.push(base); }\n      return;\n    }\n    var sa = situacaoAnterior[String(p.pasta_id)];\n    var cnjSa = sa ? String(sa.r.processo || '').replace(/[^0-9]/g, '') : '';\n    if (sa && cnjSa === cnj) {\n      // Continua em falha na consulta; so anexa o que se sabia antes (proposta n. 19)\n      if (sa.r.graus) { base.graus = sa.r.graus; }\n      if (sa.r.orgao) { base.orgao = sa.r.orgao; }\n      if (sa.r.classe) { base.classe = sa.r.classe; }\n      if (sa.r.ultimo_movimento) { base.ultimo_movimento = sa.r.ultimo_movimento; base.dias_parado = diasDesde(sa.r.ultimo_movimento); }\n      base.situacao_anterior = sa.rotulo;\n      base.situacao_anterior_em = sa.em;\n      base.motivo = 'A consulta ao ' + base.tribunal + ' falhou nesta apuracao; na apuracao de ' + (sa.em || 'data desconhecida') + ' estava: ' + sa.rotulo;\n    }\n    c.naoConsultada++;\n    if (naoConsultadas.length < TETO_EXCECAO) { naoConsultadas.push(base); }\n    return;\n  }\n  var regs = registros[cnj];\n  if (!regs || !regs.length) {\n    c.naoLocalizada++;\n    if (naoLocalizadas.length < TETO_EXCECAO) { naoLocalizadas.push(base); }\n    return;\n  }\n  var todos = true;\n  var algum = false;\n  var reativou = false;\n  var ultimo = null;\n  var graus = [];\n  var orgao = '';\n  var classe = '';\n  regs.forEach(function (s) {\n    var temBaixa = false;\n    var ult = null;\n    (s.movimentos || []).forEach(function (m) {\n      var d = dia(m.dataHora);\n      if (!d || d > hoje) { return; }\n      if (m.codigo === BAIXA || ARQUIVAMENTO[m.codigo]) { temBaixa = true; }\n      if (m.codigo === REATIVACAO) { reativou = true; }\n      if (!ult || d > ult) { ult = d; }\n    });\n    if (temBaixa) { algum = true; } else { todos = false; }\n    graus.push(String(s.grau || '?'));\n    if (ult && (!ultimo || ult > ultimo)) { ultimo = ult; }\n    if (!orgao && s.orgaoJulgador && s.orgaoJulgador.nome) { orgao = reparar(s.orgaoJulgador.nome); }\n    if (!classe && s.classe && s.classe.nome) { classe = reparar(s.classe.nome); }\n  });\n  base.graus = graus.sort().join(', ');\n  base.orgao = orgao;\n  base.classe = classe;\n  base.ultimo_movimento = br(ultimo);\n  base.dias_parado = ultimo ? Math.floor((hoje.getTime() - ultimo.getTime()) / 86400000) : null;\n\n  // Regra de seguranca: baixa em apenas parte dos graus nao conta - pode ter subido em recurso\n  if (!todos) {\n    if (algum) {\n      c.parcial++;\n      if (parcialLista.length < TETO_OUTRAS) { parcialLista.push(base); }\n    } else {\n      c.semBaixa++;\n      if (semBaixaLista.length < TETO_OUTRAS) { semBaixaLista.push(base); }\n    }\n    return;\n  }\n  if (reativou) {\n    c.reativada++;\n    if (reativadaLista.length < TETO_OUTRAS) { reativadaLista.push(base); }\n    return;\n  }\n  if (base.dias_parado === null || base.dias_parado < QUIETO_DIAS) {\n    // Encerrada ha menos de 90 dias: guardada para a lista de pastas ATIVO do painel (proposta n. 13)\n    c.recente++;\n    if (recenteLista.length < TETO_OUTRAS) { recenteLista.push(base); }\n    return;\n  }\n  c.candidata++;\n  if (candidatas.length < TETO_LISTA) { candidatas.push(base); }\n});\n\ncandidatas.sort(porDias);\narquivadas.sort(porAnoProcesso);\nsemBaixaLista.sort(porDias);\nparcialLista.sort(porDias);\nreativadaLista.sort(porDias);\nrecenteLista.sort(porDias);\n\nvar resumo = {\n  total_ativas: c.total,\n  arquivadas: c.arquivada,\n  candidatas: c.candidata + c.herdada,\n  candidatas_novas: c.candidata,\n  candidatas_herdadas: c.herdada,\n  sem_baixa: c.semBaixa,\n  baixa_parcial: c.parcial,\n  encerrada_recente: c.recente,\n  reativada: c.reativada,\n  nao_localizada: c.naoLocalizada,\n  nao_consultada: c.naoConsultada,\n  sem_numero: c.semNumero,\n  sem_rota: c.semRota,\n  falhas_consulta: falhas,\n  quieto_dias: QUIETO_DIAS,\n  lotes: lotes.length,\n  lotes_detalhe: lotesDetalhe\n};\n\nvar totalCand = c.candidata + c.herdada;\n\nvar th = 'text-align:left;padding:7px 9px;border-bottom:1px solid #e3e6ea;font-size:11px;text-transform:uppercase;color:#6b7280';\nvar td = 'padding:7px 9px;border-bottom:1px solid #eef0f2';\nvar linhas = '';\ncandidatas.slice(0, LINHAS_EMAIL).forEach(function (r) {\n  linhas += '<tr>'\n    + '<td style=\"' + td + ';white-space:nowrap;font-size:12px\">' + esc(r.localizador || ('#' + r.pasta_id)) + '</td>'\n    + '<td style=\"' + td + ';white-space:nowrap;font-size:12px\">' + esc(r.processo) + '</td>'\n    + '<td style=\"' + td + '\">' + esc(r.cliente) + '</td>'\n    + '<td style=\"' + td + ';font-size:12px;color:#4b5563\">' + esc(r.natureza) + '</td>'\n    + '<td style=\"' + td + ';white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums\">' + num(r.dias_parado) + '</td>'\n    + '</tr>';\n});\n\nvar html = '<div style=\"font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1c2024;max-width:900px\">'\n  + '<p style=\"font-size:15px\">Conferencia mensal de baixas no tribunal.</p>'\n  + (falhas.length ? '<p style=\"font-size:14px;color:#c0392b;background:#fdecea;border:1px solid #f5c6c0;border-radius:6px;padding:10px 12px\">'\n      + '<strong>Atencao:</strong> ' + num(falhas.length) + ' ' + (falhas.length === 1 ? 'consulta ao Datajud falhou' : 'consultas ao Datajud falharam') + ' mesmo apos nova tentativa. '\n      + num(c.naoConsultada + c.herdada) + ' pastas nao foram avaliadas nesta rodada'\n      + (c.herdada ? '; ' + num(c.herdada) + ' delas eram candidatas na apuracao anterior e foram mantidas na fila' : '')\n      + '.</p>' : '')\n  + '<p style=\"font-size:15px\">De <strong>' + num(c.total) + '</strong> pastas ATIVO no AutoJur, <strong>' + num(totalCand) + '</strong> ja constam baixadas ou arquivadas no tribunal ha ' + QUIETO_DIAS + ' dias ou mais'\n  + (c.herdada ? ' (' + num(c.herdada) + ' mantidas da apuracao anterior)' : '') + '.</p>'\n  + (c.arquivada ? '<p style=\"font-size:15px\">Alem disso, <strong>' + num(c.arquivada) + '</strong> pastas estao em situacao ARQUIVADO no AutoJur. '\n      + 'Elas entram na fila sem conferencia no Datajud, ate 10 por semana alem das 15, dos processos mais antigos para os mais recentes (ano no numero CNJ). '\n      + 'As que ja receberam a tarefa ficam de fora no lancamento.</p>' : '')\n  + (totalCand ? '<table style=\"border-collapse:collapse;width:100%;font-size:13px;margin-top:14px\">'\n      + '<thead><tr style=\"background:#f8f9fb\">'\n      + '<th style=\"' + th + '\">Pasta</th><th style=\"' + th + '\">Processo</th><th style=\"' + th + '\">Cliente</th>'\n      + '<th style=\"' + th + '\">Natureza</th><th style=\"' + th + ';text-align:right\">Dias parado</th>'\n      + '</tr></thead><tbody>' + linhas + '</tbody></table>'\n      + (totalCand > LINHAS_EMAIL ? '<p style=\"font-size:12px;color:#6b7280;margin-top:10px\">Mostrando as ' + LINHAS_EMAIL + ' mais antigas. A lista completa esta no painel.</p>' : '')\n    : '<p style=\"font-size:14px;color:#6b7280\">Nenhuma pasta candidata neste ciclo.</p>')\n  + '<p style=\"font-size:13px;color:#6b7280;margin-top:18px\">'\n  + 'Sem baixa no tribunal: ' + num(c.semBaixa) + ' &nbsp;|&nbsp; '\n  + 'Baixa em apenas parte dos graus: ' + num(c.parcial) + ' &nbsp;|&nbsp; '\n  + 'Baixadas ha menos de ' + QUIETO_DIAS + ' dias: ' + num(c.recente) + ' &nbsp;|&nbsp; '\n  + 'Com reativacao posterior: ' + num(c.reativada) + '</p>'\n  + '<p style=\"font-size:13px;color:#b7791f\">'\n  + 'Inconclusivas: ' + (c.naoConsultada ? num(c.naoConsultada) + ' nao consultadas por falha na consulta, ' : '') + num(c.naoLocalizada) + ' nao localizadas no Datajud, '\n  + num(c.semNumero) + ' sem numero CNJ na pasta e ' + num(c.semRota) + ' em tribunal fora da API Publica. '\n  + 'Essas precisam de conferencia manual - nao foram classificadas.</p>'\n  + (falhas.length ? '<p style=\"font-size:13px;color:#c0392b\">Consultas que falharam nesta rodada: ' + esc(JSON.stringify(falhas)) + '</p>' : '')\n  + '<p style=\"font-size:12px;color:#9aa1ab;margin-top:22px;border-top:1px solid #eef0f2;padding-top:12px\">'\n  + 'Fonte: API Publica do Datajud (CNJ), que tem defasagem de carga de semanas. '\n  + 'Indicador de conferencia, nao prova - confirmar no processo antes de baixar a pasta. '\n  + 'O lancamento das tarefas de arquivamento e feito em blocos semanais pelo workflow AJ Baixas Lancar Tarefas.</p>'\n  + '</div>';\n\nvar assunto = (falhas.length ? 'ATENCAO: ' + num(falhas.length) + ' ' + (falhas.length === 1 ? 'consulta falhou' : 'consultas falharam') + ' - ' : '')\n  + 'Baixas no tribunal - ' + num(totalCand) + ' ' + (totalCand === 1 ? 'pasta a conferir' : 'pastas a conferir')\n  + (c.arquivada ? ' e ' + num(c.arquivada) + ' ARQUIVADO' : '');\n\nreturn [{ json: {\n  chave: 'atual',\n  gerado_em: agora.toISOString(),\n  total_candidatas: totalCand + c.arquivada,\n  resumo_json: JSON.stringify(resumo),\n  candidatas_json: JSON.stringify(candidatas.concat(arquivadas)),\n  excecoes_json: JSON.stringify({ nao_consultadas: naoConsultadas, nao_localizadas: naoLocalizadas, sem_numero: semNumero, sem_rota: semRota }),\n  outras_json: JSON.stringify({ sem_baixa: semBaixaLista, baixa_parcial: parcialLista, reativada: reativadaLista, recente: recenteLista }),\n  assunto: assunto,\n  html: html\n} }];\n"
+    }
+   },
+   {
+    "id": "442e0763-e9ad-4276-a4a0-f24bfaf39979",
+    "name": "Reler Cache",
+    "type": "n8n-nodes-base.dataTable",
+    "typeVersion": 1.1,
+    "position": [
+     3080,
+     0
+    ],
+    "parameters": {
+     "resource": "row",
+     "operation": "get",
+     "dataTableId": {
+      "__rl": true,
+      "mode": "id",
+      "value": "qLmXm61l7BF0ou6g",
+      "cachedResultName": "Baixas no Tribunal - cache"
+     },
+     "matchType": "allConditions",
+     "filters": {
+      "conditions": [
+       {
+        "keyName": "chave",
+        "condition": "eq",
+        "keyValue": "atual"
+       }
+      ]
+     },
+     "returnAll": true
+    },
+    "executeOnce": true,
+    "alwaysOutputData": true
+   },
+   {
+    "id": "35201d01-a394-431d-948a-fea35cab052e",
+    "name": "Mesclar no Cache",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     3300,
+     0
+    ],
+    "parameters": {
+     "mode": "runOnceForAllItems",
+     "language": "javaScript",
+     "jsCode": "// Repescagem (proposta n. 16): junta ao cache atual o resultado das pastas consultadas de novo.\n// A classificacao vem do Classificar Baixas, copiado da apuracao sem mudanca de regra.\n// Cada pasta que respondeu sai de \"falha na consulta\" e entra na lista da sua situacao; a que falhou\n// de novo fica onde estava, com uma tentativa a mais. Nada e apagado.\nfunction safeParse(s, fb) {\n  try { return typeof s === 'string' ? JSON.parse(s) : (s || fb); }\n  catch (e) { return fb; }\n}\nfunction porDias(a, b) { return (b.dias_parado || 0) - (a.dias_parado || 0); }\n\nvar inicio = $('Selecionar Falhas').first().json;\nvar novo = $('Classificar Baixas').first().json;\nvar relido = $('Reler Cache').first();\nvar atual = (relido && relido.json) ? relido.json : {};\nvar lotes = safeParse(novo.resumo_json, {}).lotes_detalhe || [];\n\n// Chave de acesso trocada pelo CNJ: todas as consultas recusadas por autenticacao.\n// O erro para o workflow e o Vigia da Sincronizacao avisa por e-mail.\nif (lotes.length && lotes.every(function (l) { return l.status === 401 || l.status === 403; })) {\n  throw new Error('Datajud recusou a chave de acesso (HTTP 401/403) em todas as consultas da repescagem. Conferir a chave publicada em datajud-wiki.cnj.jus.br/api-publica/acesso e atualizar os nos de consulta.');\n}\n\n// Apuracao nova no meio da repescagem: nao mexe no cache\nif (!atual.gerado_em || String(atual.gerado_em) !== String(inicio.gerado_em)) { return []; }\n\nvar cand = safeParse(atual.candidatas_json, []);\nvar exc = safeParse(atual.excecoes_json, {});\nvar out = safeParse(atual.outras_json, {});\nvar res = safeParse(atual.resumo_json, {});\n['nao_consultadas', 'nao_localizadas', 'sem_numero', 'sem_rota'].forEach(function (k) { if (!exc[k]) { exc[k] = []; } });\n['sem_baixa', 'baixa_parcial', 'reativada', 'recente'].forEach(function (k) { if (!out[k]) { out[k] = []; } });\n\n// Situacao nova de cada pasta que respondeu\nvar destino = {};\nsafeParse(novo.candidatas_json, []).forEach(function (r) {\n  if (r.origem !== 'arquivado') { destino[String(r.pasta_id)] = { lista: 'candidatas', r: r }; }\n});\nvar nOut = safeParse(novo.outras_json, {});\n['sem_baixa', 'baixa_parcial', 'reativada', 'recente'].forEach(function (k) {\n  (nOut[k] || []).forEach(function (r) { destino[String(r.pasta_id)] = { lista: k, r: r }; });\n});\nvar nExc = safeParse(novo.excecoes_json, {});\n['nao_localizadas', 'sem_numero', 'sem_rota'].forEach(function (k) {\n  (nExc[k] || []).forEach(function (r) { destino[String(r.pasta_id)] = { lista: k, r: r }; });\n});\n\n// Contador do resumo de cada lista (os mesmos nomes da apuracao)\nvar CONTADOR = { candidatas: 'candidatas', sem_baixa: 'sem_baixa', baixa_parcial: 'baixa_parcial', reativada: 'reativada',\n  recente: 'encerrada_recente', nao_localizadas: 'nao_localizada', sem_numero: 'sem_numero', sem_rota: 'sem_rota' };\nvar tentadas = {};\n(inicio.ids || []).forEach(function (id) { tentadas[String(id)] = 1; });\nvar movidas = {};\nvar porTribunal = {};\nvar ficam = [];\nexc.nao_consultadas.forEach(function (r) {\n  var id = String(r.pasta_id);\n  var dst = destino[id];\n  if (!dst) {\n    if (tentadas[id]) { r.repescagem_tentativas = Number(r.repescagem_tentativas || 0) + 1; }\n    ficam.push(r);\n    return;\n  }\n  if (dst.lista === 'candidatas') { cand.push(dst.r); }\n  else if (out[dst.lista]) { out[dst.lista].push(dst.r); }\n  else { exc[dst.lista].push(dst.r); }\n  res[CONTADOR[dst.lista]] = Number(res[CONTADOR[dst.lista]] || 0) + 1;\n  if (dst.lista === 'candidatas') { res.candidatas_novas = Number(res.candidatas_novas || 0) + 1; }\n  res.nao_consultada = Number(res.nao_consultada || 0) - 1;\n  movidas[dst.lista] = (movidas[dst.lista] || 0) + 1;\n  var t = String(dst.r.tribunal || r.tribunal || '?');\n  if (!porTribunal[t]) { porTribunal[t] = {}; }\n  porTribunal[t][dst.lista] = (porTribunal[t][dst.lista] || 0) + 1;\n});\nexc.nao_consultadas = ficam;\n\nvar datajud = cand.filter(function (r) { return r.origem !== 'arquivado'; }).sort(porDias);\nvar arquivadas = cand.filter(function (r) { return r.origem === 'arquivado'; });\n['sem_baixa', 'baixa_parcial', 'reativada', 'recente'].forEach(function (k) { out[k].sort(porDias); });\n\nres.repescagem = {\n  em: new Date().toISOString(),\n  falhas_antes: inicio.falhas_antes,\n  escolhidas: (inicio.ids || []).length,\n  ativas_no_espelho: $('Buscar Pastas Ativas').all().length,\n  movidas: movidas,\n  movidas_por_tribunal: porTribunal,\n  falhas_depois: ficam.length,\n  lotes: lotes.map(function (l) { return { tribunal: l.tribunal, numeros: l.numeros, status: l.status, tentativas: l.tentativas }; })\n};\n\nreturn [{ json: {\n  chave: 'atual',\n  gerado_em: atual.gerado_em,\n  total_candidatas: Number(atual.total_candidatas || 0) + (movidas.candidatas || 0),\n  resumo_json: JSON.stringify(res),\n  candidatas_json: JSON.stringify(datajud.concat(arquivadas)),\n  excecoes_json: JSON.stringify(exc),\n  outras_json: JSON.stringify(out)\n} }];\n"
+    }
+   },
+   {
+    "id": "017cffef-d8d3-410f-a287-102a138a0e59",
+    "name": "Sticky Note f894a17b",
+    "type": "n8n-nodes-base.stickyNote",
+    "typeVersion": 1,
+    "position": [
+     416,
+     -256
+    ],
+    "parameters": {
+     "content": "## Repescagem do Datajud (proposta n. 16, 07/11/2026)\n\nRoda as 06:40, 13:10 e 19:40. Le o cache do painel e escolhe ate 300 pastas em \"falha na consulta\", as menos tentadas primeiro. Confere no espelho as que seguem ATIVO, consulta o Datajud em lotes de 50 (uma consulta a cada 5 s, segunda tentativa 20 s depois) e classifica com o codigo da apuracao mensal, copiado sem mudanca de regra.\n\nGrava no cache so a mudanca dessas pastas: a que respondeu sai da falha e vai para a sua situacao; a que falhou de novo ganha uma tentativa a mais. Pasta que ja respondeu nao e consultada de novo antes da apuracao mensal, porque os tribunais carregam o Datajud uma vez por mes.\n\nTrava: se a apuracao gravou um cache novo durante a repescagem, nada e gravado. Alerta: se todas as consultas forem recusadas por autenticacao (chave trocada pelo CNJ), o workflow para com erro e o Vigia avisa.\n\nNao envia e-mail de rotina e nao toca no AutoJur. Candidata nova entra no lancamento de segunda-feira, pela regra de sempre.\n\nDesde 02/12/2026 (proposta n. 19) o Classificar Baixas e o mesmo da apuracao, que anexa a situacao anterior a pasta em falha. Aqui isso nao muda nada: a pasta que falha de novo fica com o registro que ja tinha, e a que responde recebe a situacao nova.",
+     "color": 4,
+     "width": 3248,
+     "height": 444
+    }
+   },
+   {
+    "id": "582d0dab-b3b3-49d5-bafc-57c36f50156c",
+    "name": "Agenda 06:40 13:10 19:40",
+    "type": "n8n-nodes-base.scheduleTrigger",
+    "typeVersion": 1.3,
+    "position": [
+     0,
+     -200
+    ],
+    "parameters": {
+     "rule": {
+      "interval": [
+       {
+        "daysInterval": 1,
+        "field": "days",
+        "triggerAtHour": 6,
+        "triggerAtMinute": 40
+       },
+       {
+        "daysInterval": 1,
+        "field": "days",
+        "triggerAtHour": 13,
+        "triggerAtMinute": 10
+       },
+       {
+        "daysInterval": 1,
+        "field": "days",
+        "triggerAtHour": 19,
+        "triggerAtMinute": 40
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "9370f22d-68b6-4451-8d4a-8ef2a109a3d4",
+    "name": "Gravar Cache do Painel",
+    "type": "n8n-nodes-base.dataTable",
+    "typeVersion": 1.1,
+    "position": [
+     3520,
+     0
+    ],
+    "parameters": {
+     "columns": {
+      "mappingMode": "defineBelow",
+      "matchingColumns": [
+       "chave"
+      ],
+      "schema": [
+       {
+        "canBeUsedToMatch": true,
+        "defaultMatch": true,
+        "display": true,
+        "displayName": "chave",
+        "id": "chave",
+        "required": false,
+        "type": "string"
+       },
+       {
+        "canBeUsedToMatch": false,
+        "defaultMatch": false,
+        "display": true,
+        "displayName": "gerado_em",
+        "id": "gerado_em",
+        "required": false,
+        "type": "string"
+       },
+       {
+        "canBeUsedToMatch": false,
+        "defaultMatch": false,
+        "display": true,
+        "displayName": "resumo_json",
+        "id": "resumo_json",
+        "required": false,
+        "type": "string"
+       },
+       {
+        "canBeUsedToMatch": false,
+        "defaultMatch": false,
+        "display": true,
+        "displayName": "candidatas_json",
+        "id": "candidatas_json",
+        "required": false,
+        "type": "string"
+       },
+       {
+        "canBeUsedToMatch": false,
+        "defaultMatch": false,
+        "display": true,
+        "displayName": "excecoes_json",
+        "id": "excecoes_json",
+        "required": false,
+        "type": "string"
+       },
+       {
+        "canBeUsedToMatch": false,
+        "defaultMatch": false,
+        "display": true,
+        "displayName": "outras_json",
+        "id": "outras_json",
+        "required": false,
+        "type": "string"
+       },
+       {
+        "canBeUsedToMatch": false,
+        "defaultMatch": false,
+        "display": true,
+        "displayName": "total_candidatas",
+        "id": "total_candidatas",
+        "required": false,
+        "type": "number"
+       }
+      ],
+      "value": {
+       "candidatas_json": "={{ $json.candidatas_json }}",
+       "chave": "atual",
+       "excecoes_json": "={{ $json.excecoes_json }}",
+       "gerado_em": "={{ $json.gerado_em }}",
+       "outras_json": "={{ $json.outras_json }}",
+       "resumo_json": "={{ $json.resumo_json }}",
+       "total_candidatas": "={{ $json.total_candidatas }}"
+      }
+     },
+     "dataTableId": {
+      "__rl": true,
+      "cachedResultName": "Baixas no Tribunal - cache",
+      "mode": "id",
+      "value": "qLmXm61l7BF0ou6g"
+     },
+     "filters": {
+      "conditions": [
+       {
+        "condition": "eq",
+        "keyName": "chave",
+        "keyValue": "atual"
+       }
+      ]
+     },
+     "matchType": "allConditions",
+     "operation": "upsert",
+     "options": {},
+     "resource": "row"
+    }
+   }
+  ],
+  "connections": {
+   "Ler Cache Anterior": {
+    "main": [
+     [
+      {
+       "node": "Selecionar Falhas",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Selecionar Falhas": {
+    "main": [
+     [
+      {
+       "node": "Ler Espelho",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Ler Espelho": {
+    "main": [
+     [
+      {
+       "node": "Buscar Pastas Ativas",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Buscar Pastas Ativas": {
+    "main": [
+     [
+      {
+       "node": "Montar Lotes por Tribunal",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Montar Lotes por Tribunal": {
+    "main": [
+     [
+      {
+       "node": "Consultar Datajud",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Consultar Datajud": {
+    "main": [
+     [
+      {
+       "node": "Separar Recusadas",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Separar Recusadas": {
+    "main": [
+     [
+      {
+       "node": "Houve Recusa?",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Houve Recusa?": {
+    "main": [
+     [
+      {
+       "node": "Preparar Nova Consulta",
+       "type": "main",
+       "index": 0
+      }
+     ],
+     [
+      {
+       "node": "Juntar Respostas",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Preparar Nova Consulta": {
+    "main": [
+     [
+      {
+       "node": "Esperar 20 s",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Esperar 20 s": {
+    "main": [
+     [
+      {
+       "node": "Repetir Recusadas",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Repetir Recusadas": {
+    "main": [
+     [
+      {
+       "node": "Juntar Respostas",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Juntar Respostas": {
+    "main": [
+     [
+      {
+       "node": "Classificar Baixas",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Classificar Baixas": {
+    "main": [
+     [
+      {
+       "node": "Reler Cache",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Reler Cache": {
+    "main": [
+     [
+      {
+       "node": "Mesclar no Cache",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Executar Repescagem Manual": {
+    "main": [
+     [
+      {
+       "node": "Ler Cache Anterior",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Agenda 06:40 13:10 19:40": {
+    "main": [
+     [
+      {
+       "node": "Ler Cache Anterior",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Mesclar no Cache": {
+    "main": [
+     [
+      {
+       "node": "Gravar Cache do Painel",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  },
+  "nodeGroups": [],
+  "authors": "Fábio Schramm (via MCP)",
+  "name": "Classificar igual ao da apuracao (proposta 19)",
+  "description": "Proposta n. 19, alternativa B, autorizada pelo Fabio e publicada em 02/12/2026: o Classificar Baixas da repescagem recebe o mesmo codigo da apuracao. Na repescagem o resultado nao muda: a pasta que falha de novo fica com o registro que ja tinha, a que responde recebe a situacao nova. Nota atualizada.",
+  "autosaved": false,
+  "createdAt": "2026-12-02T17:38:37.222Z",
+  "updatedAt": "2026-12-02T17:39:29.000Z",
+  "workflowPublishHistory": [
+   {
+    "id": 253,
+    "workflowId": "BypitXl0tl1filbz",
+    "versionId": "1ec1b91c-bfac-4d82-bea4-cd01ac107c05",
+    "event": "activated",
+    "userId": "a6300af5-7341-4a8f-8151-f14d729bfdd8",
+    "createdAt": "2026-12-02T17:39:29.824Z"
+   }
+  ]
+ },
+ "parentFolder": null
+}

@@ -24,7 +24,7 @@ Este documento lista o que depende do Dr. Fábio, em ordem de prioridade. Cada i
 | 9 | Conferir as regras de despacho ao AutoJur | Este documento, seção 9 | Passar o despacho de `teste` para `real` |
 | 10 | Retenção nas tabelas de `recepcao` | Rotina do dono do esquema | LGPD |
 | 11 | Saber da migração `atom_rec` 0008 (cliente da pasta) | Banco, visão `recepcao.v_pasta` | — (aplicada com aval do Lucas) |
-| 12 | **Trocar a chave do Datajud** nos AJ · Baixas | `AJ · Baixas no Tribunal` e `AJ · Baixas · Repescagem do Datajud` (Cloud) | **A apuração mensal de 31/12 falha**: o CNJ invalidou a chave |
+| 12 | ~~Trocar a chave do Datajud nos AJ · Baixas~~ **Feito pela ATOM em 15/12**, com aval do Lucas | `AJ · Baixas no Tribunal` e `AJ · Baixas · Repescagem do Datajud` (Cloud) | — |
 
 ---
 
@@ -240,3 +240,17 @@ Em 14/12/2026 o Datajud passou a recusar a chave pública gravada nos nós `Cons
   - A ATOM **não alterou** os workflows `AJ ·`.
   - A ferramenta `consultar_andamento` da ATOM usa uma credencial própria do n8n da VPS, já com a chave nova.
 - **Sugestão:** passar os nós para uma credencial `httpHeaderAuth`, para a próxima troca ser num lugar só.
+
+> **Feito pela ATOM em 15/12/2026, a pedido do Lucas** ("muda isso já, deixa pronto"), com `hsadv/n8n/atom/datajud_chave.py`:
+> - Trocado **só o valor da chave**, nos nós `Consultar Datajud` e `Repetir Recusadas` de:
+>   - `AJ · Baixas no Tribunal` (`vJjCLdjh4A0srmoL`);
+>   - `AJ · Baixas · Repescagem do Datajud` (`BypitXl0tl1filbz`).
+>
+>   Os dois continuam ativos, e o script conferiu que os nós diferem só na chave.
+> - Nenhuma execução foi feita: sem e-mail, sem gasto da cota do Cloud, sem AutoJur.
+> - Backup antes da troca em `hsadv/n8n/backup-datajud/`. No repositório, a chave aparece como `<chave_antiga>`.
+> - Três workflows de teste arquivados pelo Dr. Fábio ainda têm a chave antiga. O n8n não deixa alterar arquivado, e eles não rodam:
+>   - `3LeXAN9P8pWVKgu5`;
+>   - `6bNTUQHvcgK5UCS2`;
+>   - `InEtnFJ50n2IANta`.
+> - A chave nova foi testada no Datajud em 15/12 e voltou HTTP 200.
