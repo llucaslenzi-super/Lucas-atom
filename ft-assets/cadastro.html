@@ -42,60 +42,65 @@
   .pcard .desc{font-size:14px;font-weight:600;margin:2px 0 4px;min-height:38px}
   .pcard .meta{font-size:12px;color:var(--muted)}
   /* EDITOR */
-  .ed-head{display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
-  .ed-head .ttl{font-size:18px;font-weight:800}.ed-head .cod{font-size:13px;color:var(--muted)}
-  .ed-cols{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
-  @media(max-width:900px){.ed-cols{grid-template-columns:1fr}}
-  .ed-right{position:sticky;top:70px}
-  .sec{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
-  .sec h3{font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);margin-bottom:12px;display:flex;align-items:center;gap:8px}
-  .sec h3 .saved{font-size:11px;color:var(--ok);font-weight:700;opacity:0;transition:.2s}.sec h3 .saved.on{opacity:1}
-  .fieldrow{display:flex;gap:14px;flex-wrap:wrap}.field{margin-bottom:12px;flex:1;min-width:180px}
+  .ed-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;margin-bottom:8px;background:var(--paper);border-bottom:1px solid var(--line)}
+  .ed-head .ttl{font-size:18px;font-weight:800;line-height:1.2}.ed-head .cod{font-size:12px;color:var(--muted)}
+  .marks{display:flex;gap:6px;flex-wrap:wrap}
+  .mk{font-size:12px;font-weight:700;padding:3px 10px;border-radius:20px;background:#ece9e2;color:var(--muted);border:1px solid var(--line);white-space:nowrap}
+  .mk.ok{background:#e3f1e7;color:var(--ok);border-color:#bfe0c8}
+  .ed-state{font-size:12px;color:var(--muted)}.ed-state.dirty{color:var(--warn);font-weight:700}
+  .ed-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+  @media(max-width:900px){.ed-cols{grid-template-columns:minmax(0,1fr)}}
+  @media(min-width:901px){.ed-head{position:sticky;top:50px;z-index:20}.ed-right{position:sticky;top:120px}}
+  .sec{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+  .sec h3,details.sec>summary{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--ink)}
+  .sec h3{margin-bottom:10px;display:flex;align-items:baseline;gap:8px}
+  .sec h3 small{font-size:12px;text-transform:none;letter-spacing:0;font-weight:400;color:var(--muted)}
+  details.sec>summary{cursor:pointer}details.sec[open]>summary{margin-bottom:10px}
   label{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.3px;color:var(--muted);margin-bottom:4px}
   input[type=text],textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;font-size:14px;font-family:inherit;background:#fff}
-  textarea{min-height:84px;resize:vertical}
+  textarea{min-height:92px;resize:vertical}
   .listitem{display:flex;gap:6px;margin-bottom:6px}.listitem input{flex:1}
   .muted{color:var(--muted);font-size:13px}
-  .chk{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;cursor:pointer}.chk input{width:15px;height:15px}
+  .src{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.4;overflow-wrap:anywhere}
+  .src b{color:var(--ink);font-weight:600}.src.warn{color:#8a5d0a}
   .filebtn{position:relative;overflow:hidden;display:inline-block}.filebtn input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer}
-  .preview-frame{width:100%;height:820px;border:1px solid var(--line);border-radius:10px;background:#fff}
-  /* cartela strip */
-  .cartela{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;min-height:10px}
-  .chip{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:5px 7px;background:#fff}
-  .chip .sw{width:22px;height:24px;border-radius:5px;border:1px solid var(--line);background-size:cover;background-position:center}
-  .chip .nm{font-size:12px;font-weight:600;max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .chip .mini{border:0;background:#f0eee9;border-radius:5px;width:20px;height:20px;cursor:pointer;font-size:12px;line-height:1}
-  .cores-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;max-height:360px;overflow:auto;padding:4px;border:1px solid var(--line);border-radius:8px}
-  .cor-card{border:1px solid var(--line);border-radius:9px;padding:8px;display:flex;gap:8px;align-items:center;background:#fff}
-  .cor-card.on{border-color:var(--cream);background:#fdfbf6}
-  .swatch{width:34px;height:38px;border-radius:7px;flex-shrink:0;border:1px solid var(--line);background-size:cover;background-position:center}
-  .cor-body{flex:1;min-width:0}
-  .cor-name{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .cor-code{font-size:10px;color:var(--muted)}
-  .cor-ctrls{display:flex;gap:4px;align-items:center;margin-top:4px}
-  .cor-ctrls input[type=color]{width:30px;height:26px;padding:0;border:1px solid var(--line);border-radius:5px;cursor:pointer}
-  .icon-card{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:9px;padding:8px;background:#fff;margin-bottom:6px}
-  .icon-card.on{border-color:var(--cream);background:#fdfbf6}.icon-card img{width:34px;height:34px;object-fit:contain}.icon-card .nm{flex:1;font-weight:600;font-size:13px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  /* foto do topo */
+  .hero-row{display:flex;gap:14px;align-items:center}
+  .hero-th{width:66px;height:88px;border-radius:8px;border:1px dashed #cfc8ba;background:#f6f3ec center/cover no-repeat;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted);text-align:center;flex-shrink:0}
+  .hero-th.on{border-style:solid;border-color:var(--line)}.hero-th.on span{display:none}
+  /* ícones */
+  .ic-grid{display:flex;gap:8px;flex-wrap:wrap}
+  .ic{position:relative;width:88px;padding:8px 4px 6px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-family:inherit;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:4px}
+  .ic img{width:34px;height:34px;object-fit:contain;opacity:.45}
+  .ic .nm{font-size:11px;font-weight:600;line-height:1.2;text-align:center}
+  .ic.on{border-color:var(--cream-d);background:#fdfbf6;color:var(--ink)}.ic.on img{opacity:1}
+  .ic .n{position:absolute;top:4px;right:5px;min-width:17px;height:17px;border-radius:9px;background:var(--ink);color:#fff;font-size:11px;font-weight:700;line-height:17px;text-align:center}
+  /* cartela */
+  .cartela{display:flex;gap:6px;flex-wrap:wrap;min-height:10px}
+  .fig{width:60px;height:79px;border:1px solid var(--line);border-radius:6px;background:#fff;object-fit:contain;display:block}
+  .fig.nofig{display:flex;flex-direction:column;align-items:center;padding:5px 3px 0;overflow:hidden}
+  .fig.nofig .sw{width:38px;height:40px;border-radius:3px;border:1px solid var(--line);flex-shrink:0}
+  .fig.nofig .nm{font-size:8px;font-weight:600;line-height:1.15;text-align:center;margin-top:3px;overflow:hidden}
+  details.cl{margin-top:8px;font-size:12px}details.cl summary{cursor:pointer;font-weight:700;color:var(--muted)}details.cl>div{margin-top:6px;color:var(--muted);line-height:1.5}
+  .note{font-size:12px;border-radius:8px;padding:8px 10px;margin-top:8px;background:#faf0d9;border:1px solid #ecd9a6;color:#6b4e0e}
+  /* preview: folha A4 inteira, encolhida para caber */
+  .pv-box{position:relative;margin:0 auto;background:#fff;border:1px solid var(--line);border-radius:4px;overflow:hidden;box-shadow:0 3px 14px rgba(0,0,0,.08)}
+  .pv-frame{position:absolute;left:0;top:0;width:794px;height:1123px;border:0;transform-origin:0 0;background:#fff}
+  .pv-cap{text-align:center;font-size:12px;color:var(--muted);margin-top:6px}
+  /* rodapé */
+  .rod-row{display:flex;gap:12px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
+  .rod-img{width:44px;height:44px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:#faf8f3;padding:5px}
+  .rod-f{flex:1;min-width:180px}
   .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:.25s;z-index:60}
   .toast.show{opacity:1}.toast.ok{background:var(--ok)}.toast.bad{background:var(--bad)}
   .spin{display:inline-block;width:14px;height:14px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
   @keyframes sp{to{transform:rotate(360deg)}}
-  .erp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
-  .erp-item{background:#faf8f3;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
-  .erp-item .l{font-size:10px;text-transform:uppercase;letter-spacing:.3px;color:var(--muted);font-weight:700}
-  .erp-item .v{font-size:14px;font-weight:600;margin-top:2px;word-break:break-word}
-  .rod-row{display:flex;gap:12px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
-  .rod-img{width:44px;height:44px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:#faf8f3;padding:5px}
-  .rod-f{flex:1;min-width:180px}
-  .hint{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.35}
-  .note{font-size:12px;border-radius:8px;padding:8px 10px;margin-top:8px;background:#faf0d9;border:1px solid #ecd9a6;color:#6b4e0e}
-  .note.info{background:#f0eee9;border-color:var(--line);color:var(--ink)}
-  details.cl{margin-top:8px;font-size:12px}details.cl summary{cursor:pointer;font-weight:700;color:var(--muted)}details.cl div{margin-top:4px;color:var(--muted);line-height:1.5}
   .hidden{display:none!important}
 </style>
 </head>
 <body>
-<div class="topbar">
+<div class="topbar" id="topbar">
   <img class="logo" id="logo" alt="Soul">
   <h1 id="title">Fichas Técnicas</h1>
   <div class="sp"></div>
@@ -121,76 +126,90 @@
     <p class="muted" id="painelMsg" style="padding:20px;text-align:center">Carregando produtos...</p>
   </div>
 
-  <!-- EDITOR -->
+  <!-- EDITOR: só o que entra na ficha, na ordem da ficha -->
   <div class="view" id="view-editor">
-    <div class="ed-head">
+    <div class="ed-head" id="edHead">
       <button class="btn ghost sm" id="btnBack">← Painel</button>
       <div><div class="ttl" id="edTtl">—</div><div class="cod" id="edCod"></div></div>
-      <div class="sp" style="flex:1"></div>
-      <button class="btn" id="btnSaveAll">💾 Salvar tudo</button>
-      <button class="btn cream" id="btnPreview">↻ Atualizar preview</button>
-      <button class="btn ghost" id="btnPdf">📄 Gerar PDF</button>
+      <div class="marks" id="edMarks"></div>
+      <div style="flex:1"></div>
+      <span class="ed-state" id="edState"></span>
+      <button class="btn" id="btnSaveAll">Salvar</button>
+      <button class="btn ghost" id="btnPdf">Gerar PDF</button>
     </div>
     <div class="ed-cols">
       <div class="ed-left">
         <div class="sec">
-          <h3>Dados técnicos (do ERP) <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">— automáticos, entram na ficha</span></h3>
-          <div class="erp-grid" id="erpGrid"><span class="muted">Carregando...</span></div>
-        </div>
-        <div class="sec">
-          <h3>Textos da ficha <span class="saved" id="sv-txt">salvo ✓</span></h3>
-          <div class="fieldrow">
-            <div class="field"><label>Nome de exibição (título)</label><input type="text" id="f_nome" placeholder="Ex.: NEO SOUL POWER"><div class="hint">Vazio = usa a descrição do ERP. Até ~18 letras fica igual ao modelo; maior, o título é estreitado.</div></div>
-            <div class="field"><label>Característica</label><input type="text" id="f_carac" placeholder="Ex.: Permanente"></div>
-          </div>
-          <div class="fieldrow">
-            <div class="field"><label>Peso da barca (override)</label><input type="text" id="f_barca" placeholder="Ex.: 220KG"></div>
-            <div class="field"><label>Imagem principal (hero)</label><div class="cor-ctrls"><button class="btn ghost sm filebtn">📎 Anexar<input type="file" id="f_hero_file" accept="image/*"></button><span class="muted" id="f_hero_name">—</span></div><div class="hint">Foto do tecido em pé (retrato). A tela reduz o arquivo sozinha.</div></div>
-          </div>
-          <div class="field"><label>Sobre a malha</label><textarea id="f_sobre"></textarea><div class="hint">Cabe até 4 linhas na ficha (~300 letras). Vazio = usa <b>Observações Gerais</b> do ERP.</div></div>
-        </div>
-        <div class="sec">
-          <h3>Benefícios</h3><div id="benList"></div><button class="btn ghost sm" id="addBenef">+ benefício</button>
-          <div class="hint">Até 5 itens curtos. Sem nenhum item = usa <b>Desc. Compacta 1</b> do ERP (itens separados por " - ").</div><div class="hint" id="erpBen"></div>
-        </div>
-        <div class="sec">
-          <h3>Sugestões de uso</h3><div id="sugList"></div><button class="btn ghost sm" id="addSug">+ sugestão</button>
-          <div class="hint">Até 10 linhas. Sem nenhum item = usa <b>Descrição Alternativa</b> do ERP (itens separados por " - ").</div><div class="hint" id="erpSug"></div>
-        </div>
-        <div class="sec">
-          <h3>Cartela de cores <span class="muted" style="text-transform:none;letter-spacing:0">— vem do ERP (somente leitura)</span></h3>
-          <div class="muted" id="cartelaResumo" style="margin-bottom:8px"></div>
-          <div class="cartela" id="cartelaErp"><span class="muted">—</span></div>
-          <div id="cartelaAvisos"></div>
-          <div class="note info">Para uma cor entrar na ficha, no ERP: <b>1)</b> no produto → botão <b>Cores</b>, a cor fica com <b>Coleção 1 (Coleção Atual)</b>; <b>2)</b> no <b>Cadastro de Cores</b>, preencher o <b>RGB</b> (Vermelho / Verde / Azul). Cor <b>Fora de Coleção (2)</b> ou sem RGB não aparece. A ficha mostra até <b>14 cores</b>, na ordem (sequência) do ERP. O que mudar no ERP aparece aqui depois da próxima sincronização dos dados.</div>
-        </div>
-        <div class="sec">
-          <h3>Ícones do meio</h3>
-          <div id="iconList"></div>
-          <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
-            <label>Adicionar ícone novo</label>
-            <div class="cor-ctrls" style="flex-wrap:wrap">
-              <input type="text" id="ic_id" placeholder="id" style="width:120px">
-              <input type="text" id="ic_label" placeholder="rótulo" style="width:140px">
-              <button class="btn ghost sm filebtn">📎 PNG<input type="file" id="ic_file" accept="image/png,image/jpeg"></button>
-              <span class="muted" id="ic_fname">—</span>
-              <button class="btn cream sm" id="addIcon">Salvar ícone</button>
+          <h3>Foto do topo</h3>
+          <div class="hero-row">
+            <div class="hero-th" id="heroTh"><span>sem foto</span></div>
+            <div>
+              <button class="btn ghost sm filebtn"><span id="heroBtn">Enviar foto</span><input type="file" id="f_hero_file" accept="image/*"></button>
+              <div class="src" id="heroMsg"></div>
             </div>
           </div>
         </div>
+        <div class="sec">
+          <h3>Título</h3>
+          <input type="text" id="f_nome" maxlength="60">
+          <div class="src" id="srcNome"></div>
+        </div>
+        <div class="sec">
+          <h3>Sobre a malha</h3>
+          <textarea id="f_sobre"></textarea>
+          <div class="src" id="srcSobre"></div>
+        </div>
+        <div class="sec">
+          <h3>Benefícios <small id="cntBen"></small></h3>
+          <div id="benList"></div>
+          <button class="btn ghost sm" id="addBenef">+ benefício</button>
+          <div class="src" id="srcBen"></div>
+        </div>
+        <div class="sec">
+          <h3>Ícones <small id="cntIc"></small></h3>
+          <div class="ic-grid" id="iconList"></div>
+          <div class="src" id="srcIc"></div>
+          <details class="cl">
+            <summary>Cadastrar ícone novo</summary>
+            <div class="row">
+              <input type="text" id="ic_label" placeholder="Nome do ícone" style="width:180px">
+              <button class="btn ghost sm filebtn"><span id="ic_fname">Escolher PNG</span><input type="file" id="ic_file" accept="image/png,image/jpeg"></button>
+              <button class="btn cream sm" id="addIcon">Salvar ícone</button>
+            </div>
+          </details>
+        </div>
+        <div class="sec">
+          <h3>Sugestões de uso <small id="cntSug"></small></h3>
+          <div id="sugList"></div>
+          <button class="btn ghost sm" id="addSug">+ sugestão</button>
+          <div class="src" id="srcSug"></div>
+        </div>
+        <div class="sec">
+          <h3>Cartela de cores <small id="cartelaResumo"></small></h3>
+          <div class="cartela" id="cartelaErp"></div>
+          <div id="cartelaAvisos"></div>
+          <div class="src">Só leitura, vem do ERP: cor ativa do produto, em Coleção Atual (1), com figura ou RGB no Cadastro de Cores.</div>
+        </div>
+        <details class="sec" id="ajustes">
+          <summary>Ajustes</summary>
+          <label for="f_barca">Peso da barca de tingimento</label>
+          <input type="text" id="f_barca" maxlength="20" style="max-width:220px">
+          <div class="src" id="srcBarca"></div>
+        </details>
       </div>
-      <div class="ed-right">
-        <div class="sec" style="padding:10px"><iframe class="preview-frame" id="pdfFrame" title="preview"></iframe></div>
+      <div class="ed-right" id="edRight">
+        <div class="pv-box" id="pvBox"><iframe class="pv-frame" id="pdfFrame" title="Preview da ficha" scrolling="no"></iframe></div>
+        <div class="pv-cap">Preview da ficha · atualiza ao salvar</div>
       </div>
     </div>
   </div>
 
   <!-- RODAPE -->
   <div class="view" id="view-rodape">
-    <div class="ed-head">
+    <div class="ed-head" style="position:static">
       <button class="btn ghost sm" id="btnBackR">← Painel</button>
       <div><div class="ttl">Rodapé da ficha</div><div class="cod">Global — vale para todas as fichas</div></div>
-      <div class="sp" style="flex:1"></div>
+      <div style="flex:1"></div>
       <button class="btn" id="btnSaveRodape">💾 Salvar rodapé</button>
     </div>
     <div class="sec">
@@ -235,7 +254,8 @@
   function shrinkImage(file,maxSide,q){return new Promise(function(res,rej){var img=new Image();var url=URL.createObjectURL(file);img.onload=function(){var w=img.naturalWidth,h=img.naturalHeight;var k=Math.min(1,maxSide/Math.max(w,h));var c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);var d=c.toDataURL('image/jpeg',q);res(d.slice(d.indexOf(',')+1));};img.onerror=function(){URL.revokeObjectURL(url);rej(new Error('img'));};img.src=url;});}
   function show(v){document.querySelectorAll('.view').forEach(function(x){x.classList.remove('active');});$('view-'+v).classList.add('active');window.scrollTo(0,0);}
 
-  var state={painel:[],cod:null,cores:[],cartela:[],icones:[],ficha:{},benef:[],sug:[]};
+  var MAX_BEN=5, MAX_SUG=10, MAX_PAINEL=400;
+  var state={painel:[],cod:null,icones:[],ficha:{},benef:[],sug:[],erp:{nome:'',obs:'',ben:[],sug:[],barca:''},nCores:null,dirty:false,heroT:0};
   var filtroStatus='todos';
 
   // ============ PAINEL ============
@@ -261,9 +281,11 @@
       if(q && (String(p.codproduto)+' '+String(p.descricao)).toLowerCase().indexOf(q)<0) return false;
       return true;
     });
-    $('painelMsg').classList.toggle('hidden', list.length>0);
-    if(!list.length){ $('painelMsg').textContent='Nenhum produto encontrado.'; }
-    list.slice(0,400).forEach(function(p){
+    var msg=$('painelMsg');
+    if(!list.length){ msg.textContent='Nenhum produto encontrado.'; msg.classList.remove('hidden'); }
+    else if(list.length>MAX_PAINEL){ msg.textContent='Mostrando '+MAX_PAINEL+' de '+list.length+' produtos. Use a busca para achar os outros.'; msg.classList.remove('hidden'); }
+    else { msg.classList.add('hidden'); }
+    list.slice(0,MAX_PAINEL).forEach(function(p){
       var card=document.createElement('div'); card.className='pcard';
       var thumb=p.hero?('style="background-image:url(\''+ASSET+encodeURIComponent(p.hero)+'\')"'):'';
       var stLabel={completa:'✅ Completa',parcial:'🟡 Parcial',sem:'⬜ Sem ficha'}[p.status]||'';
@@ -282,139 +304,234 @@
   });
 
   // ============ EDITOR ============
+  // mesmas regras do modelo da ficha (nó "Build HTML")
+  function cleanNome(d){return String(d||'').replace(/#/g,'').replace(/\s+/g,' ').trim().toUpperCase();}
+  function titleEm(s){var w=0;for(var i=0;i<s.length;i++){var ch=s.charAt(i);w+=(' .IÍ'.indexOf(ch)>-1)?0.24:('MW'.indexOf(ch)>-1)?0.75:('EFLTZÉÊ1-+/'.indexOf(ch)>-1)?0.41:0.5;}return w;}
+  function lista(v){return String(v||'').split('-').map(function(x){return x.trim();}).filter(function(x){return x;});}
+  function limpos(arr){return arr.filter(function(x){return x&&x.trim();});}
+  function setSrc(id,html,warn){var e=$(id);e.innerHTML=html||'';e.className='src'+(warn?' warn':'')+(html?'':' hidden');}
+  function setDirty(d){state.dirty=!!d;var s=$('edState');s.textContent=d?'alterações não salvas':'';s.className='ed-state'+(d?' dirty':'');}
+  function mudou(){setDirty(true);updateSources();}
+
   function openEditor(cod){
-    cod=String(cod).replace(/[^0-9A-Za-z]/g,''); state.cod=cod;
-    $('edTtl').textContent='Carregando...'; $('edCod').textContent='Produto '+cod; show('editor');
-    $('erpGrid').innerHTML='<span class="muted">Carregando...</span>';
+    cod=String(cod).replace(/[^0-9A-Za-z]/g,''); state.cod=cod; state.nCores=null;
+    state.ficha={}; state.benef=[]; state.sug=[]; state.icones=[]; state.erp={nome:'',obs:'',ben:[],sug:[],barca:''};
+    $('edTtl').textContent='Carregando...'; $('edCod').textContent='Artigo '+cod; $('edMarks').innerHTML=''; setDirty(false);
+    show('editor'); fitPreview();
     Promise.all([
       get(API+'/ft-cad/read?table=ft_icones_catalogo'),
       get(API+'/ft-cad/read?table=ft_fichas'),
       get(API+'/ft-cad/produto-dados?codproduto='+encodeURIComponent(cod))
     ]).then(function(res){
       var icons=res[0]||[], fichas=res[1]||[], pd=res[2]||{};
-      renderErp(pd);
-      state.icones=(Array.isArray(icons)?icons:[]).filter(function(i){return (i.grupo||'meio')==='meio'||i.grupo==null;}).map(function(i){i._sel=false;i._pos=0;return i;});
       var fich=(Array.isArray(fichas)?fichas:[]).filter(function(f){return String(f.codproduto)===String(cod);})[0]||{};
       state.ficha=fich;
-      $('f_nome').value=fich.nome_exibicao||''; $('f_carac').value=fich.caracteristica_texto||'';
-      $('f_barca').value=fich.barca_override||''; $('f_sobre').value=fich.sobre_texto||'';
-      $('f_hero_name').textContent=fich.hero_asset||'—';
+      var peso=Number(pd.pesopadrao), mult=Number(pd.qtdemultipla);
+      state.erp={nome:cleanNome(pd.descricao),obs:String(pd.observacoesgerais||'').trim(),ben:lista(pd.descricaocompacta1),sug:lista(pd.descricaoalternativa),
+        barca:(Number(pd.barca)>0)?Math.round(Number(pd.barca))+'KG':((peso>0&&mult>0)?Math.round(peso*mult)+'KG':'')};
+      $('f_nome').value=fich.nome_exibicao||''; $('f_sobre').value=fich.sobre_texto||'';
+      $('f_barca').value=fich.barca_override||''; $('ajustes').open=!!fich.barca_override;
       try{state.benef=fich.beneficios_json?JSON.parse(fich.beneficios_json):[];}catch(e){state.benef=[];}
       try{state.sug=fich.sugestoes_json?JSON.parse(fich.sugestoes_json):[];}catch(e){state.sug=[];}
+      if(!Array.isArray(state.benef))state.benef=[]; if(!Array.isArray(state.sug))state.sug=[];
       renderList($('benList'),state.benef); renderList($('sugList'),state.sug);
+      state.icones=(Array.isArray(icons)?icons:[]).filter(function(i){return (i.grupo||'meio')==='meio';}).map(function(i){i._sel=false;i._pos=0;return i;});
       var selIc=[]; try{selIc=fich.icones_json?JSON.parse(fich.icones_json):[];}catch(e){selIc=[];}
-      selIc.forEach(function(it,i){var id=(typeof it==='string')?it:it.id;var ic=state.icones.filter(function(x){return x.icone_id===id;})[0];if(ic){ic._sel=true;ic._pos=i+1;}});
-      renderIcones();
+      (Array.isArray(selIc)?selIc:[]).forEach(function(it,i){var id=(typeof it==='string')?it:(it&&it.id);var ic=state.icones.filter(function(x){return x.icone_id===id;})[0];if(ic){ic._sel=true;ic._pos=i+1;}});
+      renumIcones(); renderIcones();
+      state.heroT=Date.now(); renderHero();
+      updateSources();
       loadCartelaErp(cod);
-      $('edTtl').textContent=(fich.nome_exibicao&&fich.nome_exibicao.trim())?fich.nome_exibicao:('Produto '+cod);
-      $('edCod').textContent='Produto '+cod;
       refreshPreview();
-      toast('Produto carregado','ok');
-    }).catch(function(){ $('edTtl').textContent='Erro'; toast('Erro ao carregar produto','bad'); });
+    }).catch(function(){ $('edTtl').textContent='Erro ao carregar'; toast('Erro ao carregar produto','bad'); });
   }
-  $('btnBack').addEventListener('click', function(){ show('painel'); loadPainel(); });
+  $('btnBack').addEventListener('click', function(){
+    if(state.dirty && !window.confirm('Há alterações não salvas. Sair sem salvar?')) return;
+    setDirty(false); show('painel'); loadPainel();
+  });
+  window.addEventListener('beforeunload', function(e){ if(state.dirty){ e.preventDefault(); e.returnValue=''; } });
 
-  function renderErp(pd){
-    pd=pd||{};
-    function fmt(v){return (v===undefined||v===null||String(v).trim()==='')?'—':v;}
-    var larg=pd.largramada&&Number(pd.largramada)>0?(Number(pd.largramada)/100).toFixed(2).replace('.',',')+'m':'—';
-    var gram=pd.gramramada&&Number(pd.gramramada)>0?pd.gramramada+'g/m²':'—';
-    var peso=pd.pesopadrao&&Number(pd.pesopadrao)>0?Math.round(Number(pd.pesopadrao))+'KG':'—';
-    var barca=(pd.barca&&Number(pd.barca)>0)?Math.round(Number(pd.barca))+'KG':((pd.pesopadrao&&pd.qtdemultipla&&Number(pd.qtdemultipla)>0)?Math.round(Number(pd.pesopadrao)*Number(pd.qtdemultipla))+'KG':'—');
-    var items=[['Descrição ERP',fmt(pd.descricao)],['Composição',fmt(pd.composicao)],['Largura',larg],['Gramatura',gram],['Rendimento',fmt(pd.rendimento)],['Peso médio',peso],['Barca (ERP)',barca],['Característica',fmt(pd.caracteristica)]];
-    $('erpGrid').innerHTML=items.map(function(it){return '<div class="erp-item"><div class="l">'+it[0]+'</div><div class="v">'+esc(it[1])+'</div></div>';}).join('');
-    function lista(v){return String(v||'').split('-').map(function(x){return x.trim();}).filter(function(x){return x;});}
-    var ob=String(pd.observacoesgerais||'').trim(), be=lista(pd.descricaocompacta1), su=lista(pd.descricaoalternativa);
-    $('f_sobre').placeholder=ob?('Do ERP: '+ob):'(ERP sem Observações Gerais para este produto)';
-    $('erpBen').textContent=be.length?('No ERP hoje: '+be.join(' · ')):'No ERP hoje: (Desc. Compacta 1 vazia)';
-    $('erpSug').textContent=su.length?('No ERP hoje: '+su.join(' · ')):'No ERP hoje: (Descrição Alternativa vazia)';
+  // uma linha por campo: de onde vem o que vai para a ficha
+  function updateSources(){
+    var e=state.erp;
+    var nm=$('f_nome').value.trim(), eff=nm||e.nome, longo=titleEm(eff)>8.9?' · nome comprido: sai mais estreito na ficha':'';
+    $('edTtl').textContent=eff||('Artigo '+state.cod);
+    if(nm) setSrc('srcNome', longo?longo.slice(3):'');
+    else if(e.nome) setSrc('srcNome','Vazio: usa o nome do ERP: <b>'+esc(e.nome)+'</b>'+longo);
+    else setSrc('srcNome','Vazio na tela e no ERP.',true);
+
+    var sb=$('f_sobre').value.trim(), lim=(limpos(state.benef).length||e.ben.length)?300:650;
+    if(sb) setSrc('srcSobre', sb.length+' de ~'+lim+' letras'+(sb.length>lim?' · passou do espaço: o fim é cortado na ficha':''), sb.length>lim);
+    else if(e.obs) setSrc('srcSobre','Vazio: usa o ERP (Observações Gerais): <b>'+esc(e.obs)+'</b>');
+    else setSrc('srcSobre','Vazio na tela e no ERP (Observações Gerais): sai em branco na ficha.',true);
+
+    listSrc('srcBen','cntBen','addBenef',state.benef,e.ben,MAX_BEN,'Desc. Compacta 1','não aparece na ficha');
+    listSrc('srcSug','cntSug','addSug',state.sug,e.sug,MAX_SUG,'Descrição Alternativa','fica em branco na ficha');
+
+    if($('f_barca').value.trim()) setSrc('srcBarca', e.barca?('Vale o da tela no lugar do ERP ('+esc(e.barca)+').'):'');
+    else if(e.barca) setSrc('srcBarca','Vazio: usa o ERP: <b>'+esc(e.barca)+'</b>');
+    else setSrc('srcBarca','Vazio na tela e no ERP: a linha da barca não aparece na ficha.');
+    renderMarks();
   }
+  function listSrc(srcId,cntId,btnId,arr,erp,max,campo,vazio){
+    var n=limpos(arr).length;
+    $(cntId).textContent=n?(n+' de '+max):'';
+    $(btnId).disabled=arr.length>=max;
+    if(n>max) setSrc(srcId,'Passou de '+max+': os últimos são cortados na ficha.',true);
+    else if(n) setSrc(srcId, erp.length?'O ERP também tem texto, mas vale o da tela.':'');
+    else if(erp.length) setSrc(srcId,'Vazio: usa o ERP ('+campo+'): <b>'+esc(erp.join(' · '))+'</b>');
+    else setSrc(srcId,'Vazio na tela e no ERP ('+campo+'): '+vazio+'.');
+  }
+  function renderMarks(){
+    var foto=!!state.ficha.hero_asset, texto=!!($('f_sobre').value.trim()||state.erp.obs), n=state.nCores;
+    function mk(ok,sim,nao){return '<span class="mk'+(ok?' ok':'')+'">'+(ok?'✓ '+sim:nao)+'</span>';}
+    $('edMarks').innerHTML=mk(foto,'Foto','Falta foto')+mk(texto,'Texto','Falta texto')+(n===null?'<span class="mk">Cores…</span>':mk(n>0,n+(n===1?' cor':' cores'),'Sem cores'));
+    fitPreview();
+  }
+  ['f_nome','f_sobre','f_barca'].forEach(function(id){ $(id).addEventListener('input', mudou); });
 
   function renderList(listEl,arr){
     listEl.innerHTML='';
     arr.forEach(function(val,idx){
       var row=document.createElement('div'); row.className='listitem';
-      var inp=document.createElement('input'); inp.type='text'; inp.value=val; inp.addEventListener('input',function(){arr[idx]=inp.value;});
-      var rm=document.createElement('button'); rm.className='btn ghost sm'; rm.textContent='✕'; rm.addEventListener('click',function(){arr.splice(idx,1);renderList(listEl,arr);});
+      var inp=document.createElement('input'); inp.type='text'; inp.value=val; inp.maxLength=80; inp.addEventListener('input',function(){arr[idx]=inp.value;mudou();});
+      var rm=document.createElement('button'); rm.className='btn ghost sm'; rm.textContent='✕'; rm.title='Remover'; rm.addEventListener('click',function(){arr.splice(idx,1);renderList(listEl,arr);mudou();});
       row.appendChild(inp); row.appendChild(rm); listEl.appendChild(row);
     });
   }
-  $('addBenef').addEventListener('click',function(){state.benef.push('');renderList($('benList'),state.benef);});
-  $('addSug').addEventListener('click',function(){state.sug.push('');renderList($('sugList'),state.sug);});
+  function addItem(arr,listEl,max){ if(arr.length>=max)return; arr.push(''); renderList(listEl,arr); mudou(); var ins=listEl.querySelectorAll('input'); if(ins.length)ins[ins.length-1].focus(); }
+  $('addBenef').addEventListener('click',function(){addItem(state.benef,$('benList'),MAX_BEN);});
+  $('addSug').addEventListener('click',function(){addItem(state.sug,$('sugList'),MAX_SUG);});
 
+  // ---- foto do topo: enviar já salva e atualiza o preview ----
+  function renderHero(msg,warn){
+    var h=state.ficha.hero_asset||'', th=$('heroTh');
+    th.classList.toggle('on',!!h);
+    th.style.backgroundImage=h?('url("'+ASSET+encodeURIComponent(h)+'&t='+state.heroT+'")'):'';
+    $('heroBtn').textContent=h?'Trocar foto':'Enviar foto';
+    if(msg) setSrc('heroMsg',esc(msg),warn);
+    else setSrc('heroMsg',h?'Foto enviada.':'Falta a foto. Use a foto do tecido em pé (retrato).',!h);
+  }
   $('f_hero_file').addEventListener('change',function(e){
     var f=e.target.files[0]; if(!f)return;
     var name='hero_'+state.cod+'.jpg';
-    $('f_hero_name').textContent='enviando...';
+    renderHero('Enviando a foto...');
     shrinkImage(f,1600,0.85).then(function(b64){return post('/ft-cad/upload-asset',{name:name,ct:'image/jpeg',b64:b64});})
-      .then(function(r){state.ficha.hero_asset=(r&&r.name)||name;$('f_hero_name').textContent='✓ '+state.ficha.hero_asset;toast('Hero enviado','ok');})
-      .catch(function(){$('f_hero_name').textContent='erro';toast('Erro no upload','bad');});
+      .then(function(r){state.ficha.hero_asset=(r&&r.name)||name;state.heroT=Date.now();renderHero();renderMarks();return saveAll();})
+      .then(function(){refreshPreview();})
+      .catch(function(){renderHero('Erro ao enviar a foto. Tente de novo.',true);toast('Erro no envio da foto','bad');});
+    e.target.value='';
   });
 
-  // ---- cartela (read-only, vem do ERP): Coleção 1 (Atual) + RGB preenchido ----
+  // ---- cartela (só leitura, vem do ERP): mostra a figura cadastrada na cor, igual ao PDF ----
+  var figsP=null;
+  function loadFigs(){
+    if(!figsP){ figsP=get(API+'/ft-cad/read?table=ft_cor_imagens').then(function(rows){
+      var m={}; (Array.isArray(rows)?rows:[]).forEach(function(r){
+        if(r&&r.codgrade&&r.b64&&/^image\/(jpeg|png|gif|webp)$/.test(r.mime||'image/jpeg')&&/^[A-Za-z0-9+\/=]+$/.test(r.b64)) m[String(r.codgrade).trim()]='data:'+(r.mime||'image/jpeg')+';base64,'+r.b64;
+      }); return m;
+    }).catch(function(){ figsP=null; return {}; }); }
+    return figsP;
+  }
   function nomes(arr){return (arr||[]).map(function(c){return esc(c.nome||c.codgrade);}).join(' · ');}
   function loadCartelaErp(cod){
     var box=$('cartelaErp'), res=$('cartelaResumo'), av=$('cartelaAvisos');
     box.innerHTML='<span class="muted">carregando cores do ERP...</span>'; res.textContent=''; av.innerHTML='';
-    get(API+'/ft-cad/cartela?codproduto='+encodeURIComponent(cod)).then(function(r){
-      r=r||{}; var cart=r.cartela||[], exc=r.excedentes||[], sem=r.sem_rgb||[], fora=r.fora_colecao||[], lim=r.limite||14;
+    Promise.all([get(API+'/ft-cad/cartela?codproduto='+encodeURIComponent(cod)),loadFigs()]).then(function(rr){
+      if(state.cod!==cod) return;
+      var r=rr[0]||{}, figs=rr[1]||{}, cart=r.cartela||[], exc=r.excedentes||[], sem=r.sem_rgb||[], fora=r.fora_colecao||[], lim=r.limite||14;
       box.innerHTML='';
-      res.innerHTML='<b>'+cart.length+' de '+lim+'</b> cores na ficha';
-      if(!cart.length){ box.innerHTML='<span class="muted">Nenhuma cor pronta ainda — falta preencher o RGB das cores no ERP.</span>'; }
+      res.textContent=cart.length+' de '+lim+' na ficha';
+      if(!cart.length){ box.innerHTML='<span class="muted">Nenhuma cor pronta: falta figura ou RGB nas cores deste produto no ERP.</span>'; }
       cart.forEach(function(c){
-        var chip=document.createElement('div'); chip.className='chip';
-        chip.innerHTML='<div class="sw" style="background:'+esc(c.hex)+(c.borda?';border:1.5px solid #000':'')+'"></div><span class="nm" title="'+esc(c.codgrade+' '+c.nome)+'">'+esc(c.nome)+'</span>';
-        box.appendChild(chip);
+        var rot=String(c.codgrade)+' '+String(c.nome||''), src=figs[String(c.codgrade).trim()];
+        if(src){ var im=document.createElement('img'); im.className='fig'; im.src=src; im.alt=rot; im.title=rot; box.appendChild(im); return; }
+        var d=document.createElement('div'); d.className='fig nofig'; d.title=rot;
+        d.innerHTML='<div class="sw" style="'+(c.hex?('background:'+esc(c.hex)):'')+(c.borda?';border:1.5px solid #000':'')+'"></div><div class="nm">'+esc(c.codgrade)+'<br>'+esc(c.nome)+'</div>';
+        box.appendChild(d);
       });
       var h='';
-      if(exc.length){ h+='<div class="note">⚠ Mais '+exc.length+' cor(es) com RGB não cabem: a ficha mostra as '+lim+' primeiras pela sequência do ERP. Para tirar uma cor da ficha, marque-a como <b>Fora de Coleção (2)</b> no produto. Ficaram de fora: '+nomes(exc)+'</div>'; }
-      if(sem.length){ h+='<details class="cl"><summary>'+sem.length+' cor(es) da Coleção Atual ainda sem RGB (não aparecem)</summary><div>'+nomes(sem)+'</div></details>'; }
+      if(exc.length){ h+='<div class="note">A ficha mostra as '+lim+' primeiras pela sequência do ERP. Ficaram de fora '+exc.length+': '+nomes(exc)+'. Para tirar uma cor da ficha, marque-a como Fora de Coleção (2) no produto.</div>'; }
+      if(sem.length){ h+='<details class="cl"><summary>'+sem.length+' cor(es) da Coleção Atual sem figura nem RGB (não aparecem)</summary><div>'+nomes(sem)+'</div></details>'; }
       if(fora.length){ h+='<details class="cl"><summary>'+fora.length+' cor(es) Fora de Coleção (não aparecem)</summary><div>'+nomes(fora)+'</div></details>'; }
       av.innerHTML=h;
-    }).catch(function(){ box.innerHTML='<span class="muted">erro ao carregar a cartela do ERP</span>'; });
+      state.nCores=cart.length; renderMarks();
+    }).catch(function(){ if(state.cod!==cod) return; box.innerHTML='<span class="muted">Erro ao carregar a cartela do ERP.</span>'; state.nCores=0; renderMarks(); });
   }
 
-  // ---- icones ----
+  // ---- ícones: clique põe/tira; o número é a ordem na ficha ----
+  function selectedIconsOrdered(){return state.icones.filter(function(i){return i._sel;}).sort(function(a,b){return (a._pos||999)-(b._pos||999);});}
+  function renumIcones(){selectedIconsOrdered().forEach(function(i,k){i._pos=k+1;});}
   function renderIcones(){
     var box=$('iconList'); box.innerHTML='';
     state.icones.forEach(function(ic){
-      var card=document.createElement('div'); card.className='icon-card'+(ic._sel?' on':'');
-      var img=document.createElement('img'); img.src=ASSET+'icon_'+ic.icone_id+'.png'; img.alt='';
-      var nm=document.createElement('div'); nm.className='nm'; nm.textContent=(ic.label||ic.icone_id);
-      var pos=document.createElement('input'); pos.type='text'; pos.style.width='42px'; pos.style.textAlign='center'; pos.style.padding='5px'; pos.value=ic._pos||''; pos.title='ordem';
-      pos.addEventListener('input',function(){ic._pos=parseInt(pos.value,10)||0;});
-      var lbl=document.createElement('label'); lbl.className='chk';
-      var chk=document.createElement('input'); chk.type='checkbox'; chk.checked=!!ic._sel; chk.addEventListener('change',function(){ic._sel=chk.checked;if(ic._sel&&!ic._pos)ic._pos=nextIconPos();card.classList.toggle('on',ic._sel);});
-      lbl.appendChild(chk); lbl.appendChild(document.createTextNode('na ficha'));
-      card.appendChild(img);card.appendChild(nm);card.appendChild(pos);card.appendChild(lbl); box.appendChild(card);
+      var b=document.createElement('button'); b.type='button'; b.className='ic'+(ic._sel?' on':''); b.title=ic._sel?'Clique para tirar da ficha':'Clique para pôr na ficha';
+      var img=document.createElement('img'); img.src=ASSET+'icon_'+encodeURIComponent(ic.icone_id)+'.png'; img.alt='';
+      var nm=document.createElement('span'); nm.className='nm'; nm.textContent=(ic.label||ic.icone_id);
+      b.appendChild(img); b.appendChild(nm);
+      if(ic._sel){var n=document.createElement('span'); n.className='n'; n.textContent=ic._pos; b.appendChild(n);}
+      b.addEventListener('click',function(){ if(ic._sel){ic._sel=false;ic._pos=0;}else{ic._sel=true;ic._pos=999;} renumIcones(); renderIcones(); setDirty(true); });
+      box.appendChild(b);
     });
+    var n=selectedIconsOrdered().length;
+    $('cntIc').textContent=n?(n+' na ficha'):'';
+    setSrc('srcIc', n?'O número é a ordem na ficha. Para mudar a ordem, desmarque e marque de novo.':'Nenhum marcado: a ficha usa os 5 padrão (Easy Care, Elasticidade, Shape, Toque Macio, Conforto).');
   }
-  function nextIconPos(){var mx=0;state.icones.forEach(function(i){if(i._pos&&i._pos>mx)mx=i._pos;});return mx+1;}
-  $('ic_file').addEventListener('change',function(e){var f=e.target.files[0];if(f)$('ic_fname').textContent=f.name;});
+  $('ic_file').addEventListener('change',function(e){var f=e.target.files[0];$('ic_fname').textContent=f?f.name:'Escolher PNG';});
   $('addIcon').addEventListener('click',function(){
-    var id=($('ic_id').value||'').trim().toLowerCase().replace(/[^a-z0-9_]/g,'');
-    var label=($('ic_label').value||'').trim(); var f=$('ic_file').files[0];
-    if(!id||!label){toast('Preencha id e rótulo','bad');return;}
-    function saveIcon(imgName){return post('/ft-cad/icones-cat',{icone_id:id,label:label,grupo:'meio',imagem:imgName||('icon_'+id+'.png'),ordem:nextIconPos()});}
-    var chain; if(f){var nm='icon_'+id+'.png';chain=fileToB64(f).then(function(b64){return post('/ft-cad/upload-asset',{name:nm,ct:f.type,b64:b64});}).then(function(){return saveIcon(nm);});}else{chain=saveIcon('');}
-    chain.then(function(){state.icones.push({icone_id:id,label:label,grupo:'meio',imagem:'icon_'+id+'.png',_sel:true,_pos:nextIconPos()});renderIcones();$('ic_id').value='';$('ic_label').value='';$('ic_fname').textContent='—';toast('Ícone salvo','ok');}).catch(function(){toast('Erro ao salvar ícone','bad');});
+    var label=($('ic_label').value||'').trim(), f=$('ic_file').files[0];
+    var id=label.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
+    if(!id){toast('Escreva o nome do ícone','bad');return;}
+    if(!f){toast('Escolha a imagem do ícone','bad');return;}
+    if(state.icones.some(function(x){return x.icone_id===id;})){toast('Já existe um ícone com esse nome','bad');return;}
+    var nm='icon_'+id+'.png';
+    fileToB64(f).then(function(b64){return post('/ft-cad/upload-asset',{name:nm,ct:f.type,b64:b64});})
+      .then(function(){return post('/ft-cad/icones-cat',{icone_id:id,label:label,grupo:'meio',imagem:nm,ordem:state.icones.length+1});})
+      .then(function(){state.icones.push({icone_id:id,label:label,grupo:'meio',imagem:nm,_sel:true,_pos:999});renumIcones();renderIcones();setDirty(true);$('ic_label').value='';$('ic_file').value='';$('ic_fname').textContent='Escolher PNG';toast('Ícone salvo e marcado','ok');})
+      .catch(function(){toast('Erro ao salvar ícone','bad');});
   });
 
-  // ---- save ----
-  function selectedIconsOrdered(){return state.icones.filter(function(i){return i._sel;}).sort(function(a,b){return (a._pos||999)-(b._pos||999);});}
+  // ---- salvar / preview / PDF ----
   function saveAll(){
-    if(!state.cod){toast('Carregue um produto','bad');return Promise.reject();}
-    $('btnSaveAll').innerHTML='<span class="spin"></span> salvando';
-    var ficha={codproduto:state.cod,nome_exibicao:$('f_nome').value||'',caracteristica_texto:$('f_carac').value||'',barca_override:$('f_barca').value||'',hero_asset:state.ficha.hero_asset||'',sobre_texto:$('f_sobre').value||'',beneficios_json:JSON.stringify(state.benef.filter(function(x){return x&&x.trim();})),sugestoes_json:JSON.stringify(state.sug.filter(function(x){return x&&x.trim();})),icones_json:JSON.stringify(selectedIconsOrdered().map(function(i){return {id:i.icone_id,label:i.label};}))};
+    if(!state.cod){toast('Carregue um produto','bad');return Promise.reject(new Error('sem produto'));}
+    var btn=$('btnSaveAll'); btn.disabled=true; btn.innerHTML='<span class="spin"></span> salvando';
+    function fim(){btn.disabled=false;btn.textContent='Salvar';}
+    // caracteristica_texto não tem campo na tela: reenvia o valor gravado para não apagar
+    var ficha={codproduto:state.cod,nome_exibicao:$('f_nome').value.trim(),caracteristica_texto:state.ficha.caracteristica_texto||'',barca_override:$('f_barca').value.trim(),hero_asset:state.ficha.hero_asset||'',sobre_texto:$('f_sobre').value.trim(),beneficios_json:JSON.stringify(limpos(state.benef)),sugestoes_json:JSON.stringify(limpos(state.sug)),icones_json:JSON.stringify(selectedIconsOrdered().map(function(i){return {id:i.icone_id,label:i.label};}))};
     return post('/ft-cad/ficha',ficha)
-      .then(function(){$('btnSaveAll').innerHTML='💾 Salvar tudo';markSaved();toast('Tudo salvo','ok');return true;})
-      .catch(function(){$('btnSaveAll').innerHTML='💾 Salvar tudo';toast('Erro ao salvar','bad');throw new Error('save');});
+      .then(function(){fim();setDirty(false);$('edState').textContent='salvo ✓';toast('Salvo','ok');return true;})
+      .catch(function(){fim();toast('Erro ao salvar','bad');throw new Error('save');});
   }
-  function markSaved(){var s=$('sv-txt');s.classList.add('on');setTimeout(function(){s.classList.remove('on');},1800);}
-  function refreshPreview(){ if(!state.cod)return; var u=API+'/ficha?codproduto='+encodeURIComponent(state.cod)+'&preview=1&t='+Date.now(); $('pdfFrame').removeAttribute('src'); $('pdfFrame').srcdoc='<p style="font-family:sans-serif;padding:20px;color:#888">gerando preview...</p>'; fetch(u).then(function(r){return r.text();}).then(function(h){ $('pdfFrame').srcdoc=h; }).catch(function(){ $('pdfFrame').srcdoc='<p style="font-family:sans-serif;padding:20px;color:#b23b3b">erro ao gerar preview</p>'; }); }
-  $('btnSaveAll').addEventListener('click',function(){saveAll().then(function(){refreshPreview();}).catch(function(){});});
-  $('btnPreview').addEventListener('click',function(){saveAll().then(function(){refreshPreview();}).catch(function(){refreshPreview();});});
-  $('btnPdf').addEventListener('click',function(){ if(!state.cod){toast('Carregue um produto','bad');return;} window.open(API+'/ficha?codproduto='+encodeURIComponent(state.cod)+'&t='+Date.now(),'_blank'); });
+  var PW=794, PH=1123;   // folha A4 em px (595,5pt x 842,25pt)
+  function fitPreview(){
+    var right=$('edRight'); if(!right.offsetWidth) return;
+    var k=right.clientWidth/PW;
+    if(window.matchMedia('(min-width:901px)').matches){
+      var top=$('topbar').offsetHeight; $('edHead').style.top=top+'px';
+      top+=$('edHead').offsetHeight+8; right.style.top=top+'px';
+      k=Math.min(k,(window.innerHeight-top-36)/PH);   // cabe inteira na altura da janela
+    } else { $('edHead').style.top=''; right.style.top=''; }
+    k=Math.max(0.3,Math.min(1,k));
+    $('pvBox').style.width=Math.floor(PW*k)+'px'; $('pvBox').style.height=Math.floor(PH*k)+'px';
+    $('pdfFrame').style.transform='scale('+k+')';
+  }
+  window.addEventListener('resize',fitPreview);
+  function pvMsg(t,cor){return '<p style="font-family:sans-serif;font-size:22px;padding:40px;color:'+cor+'">'+t+'</p>';}
+  function refreshPreview(){
+    if(!state.cod)return; var cod=state.cod, fr=$('pdfFrame');
+    fitPreview(); fr.srcdoc=pvMsg('gerando preview...','#888');
+    fetch(API+'/ficha?codproduto='+encodeURIComponent(cod)+'&preview=1&t='+Date.now()).then(function(r){return r.text();})
+      .then(function(h){ if(state.cod===cod) fr.srcdoc=h; })
+      .catch(function(){ if(state.cod===cod) fr.srcdoc=pvMsg('erro ao gerar preview','#b23b3b'); });
+  }
+  $('btnSaveAll').addEventListener('click',function(){saveAll().then(refreshPreview).catch(function(){});});
+  $('btnPdf').addEventListener('click',function(){
+    if(!state.cod){toast('Carregue um produto','bad');return;}
+    var url=API+'/ficha?codproduto='+encodeURIComponent(state.cod)+'&t='+Date.now();
+    if(!state.dirty){ window.open(url,'_blank'); return; }
+    var w=window.open('about:blank','_blank');   // abre já no clique; o PDF entra depois de salvar
+    saveAll().then(function(){ refreshPreview(); if(w) w.location=url; else window.open(url,'_blank'); }).catch(function(){ if(w) w.close(); });
+  });
 
   // ============ RODAPE ============
   var ROD=[['instagram','rodape_instagram','rodape_instagram.png'],['site','rodape_site','rodape_globe.png'],['telefone','rodape_telefone','rodape_phone.png']];
