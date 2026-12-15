@@ -1,12 +1,12 @@
 // ===== FT · Gerar Ficha — nó "Build HTML" (TEMPLATE FIEL) =====
 // Cole TODO este conteúdo no campo jsCode do nó "Build HTML".
-// Lê: Parse Nekt (produto), Get Ficha (cadastro da tela), Parse Cartela (cores do ERP).
+// Lê: Parse Nekt (produto), Get Ficha (cadastro da tela), Parse Cartela (cores do ERP), Get Cor Img (figuras das cores).
 // Assets servidos pelo workflow "FT · Asset Store" (webhook /ft-asset).
 
 const BASE = 'https://soultextil.app.n8n.cloud/webhook/ft-asset?name=';
 
-const p    = $('Parse Nekt').item.json;
-const fich = ($('Get Ficha').item.json) || {};
+const p    = $('Parse Nekt').first().json;
+const fich = ($('Get Ficha').first().json) || {};
 
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function cleanNome(d){return String(d||'').replace(/#/g,'').replace(/\s+/g,' ').trim().toUpperCase();}
@@ -40,17 +40,27 @@ var benef = [];
 try { benef = fich.beneficios_json ? JSON.parse(fich.beneficios_json) : []; } catch(e){ benef = []; }
 if (!benef.length) { benef = String(p.descricaocompacta1||'').split('-').map(function(s){return s.trim();}).filter(function(s){return s.length;}); }
 
-// ---- cartela (cores) = ERP. Regra (aplicada no SQL do nó "Nekt Cartela Query"):
-//      cor do produto ATIVA + Coleção = 1 (Coleção Atual) + RGB preenchido no Cadastro de Cores.
-//      Fora de Coleção (2) e cor sem RGB (-1 ou 0,0,0) NÃO entram. Exceção: cor chamada Preto/Black com 0,0,0 = preto.
+// ---- cartela (cores) = ERP. Regra (SQL do nó "Nekt Cartela Query"):
+//      cor do produto ATIVA + Coleção = 1 (Coleção Atual) + (figura OU RGB) no Cadastro de Cores.
+//      O que aparece é a FIGURA cadastrada na cor (aba Imagem do Cadastro de Cores), que já traz código e nome.
+//      Sem figura sincronizada, a cor é desenhada pelo RGB. Sem figura e sem RGB, não aparece.
 //      Ordem = sequencia do ERP; a ficha mostra as 14 primeiras.
 function rgbHex(r,g,b){ function h(n){ n=Math.max(0,Math.min(255,Math.round(Number(n)||0))); return ('0'+n.toString(16)).slice(-2); } return '#'+h(r)+h(g)+h(b); }
 function nearWhite(hex){ var n=parseInt(hex.slice(1),16); return ((n>>16)&255)>=230&&((n>>8)&255)>=230&&(n&255)>=230; }
+function rgbOk(c){ var r=Number(c.corrgb_r), g=Number(c.corrgb_g), b=Number(c.corrgb_b); return r>=0&&g>=0&&b>=0 && (r+g+b>0 || /preto|black/i.test(c.nome||'')); }
+// figuras: tabela ft_cor_imagens (cópia das figuras do ERP feita pelo "Sync Figuras"), indexadas pelo código da imagem
+var figs={}; try{ $('Get Cor Img').all().forEach(function(it){ var j=it.json||{}; if(j.codimagem && j.b64) figs[String(j.codimagem)]=j; }); }catch(e){ figs={}; }
 var erpCores=[]; try{ erpCores = ($('Parse Cartela').first().json.cartela)||[]; }catch(e){ erpCores=[]; }
 var vistos={};
-erpCores = erpCores.filter(function(c){ var k=String(c.codgrade); if(vistos[k]) return false; vistos[k]=1; return Number(c.corrgb_r)>=0 && Number(c.corrgb_g)>=0 && Number(c.corrgb_b)>=0; });
+erpCores = erpCores.filter(function(c){ var k=String(c.codgrade); if(vistos[k]) return false; vistos[k]=1; return true; });
 erpCores.sort(function(a,b){ return (Number(a.sequencia)||0)-(Number(b.sequencia)||0); });
-var cores = erpCores.map(function(c){ var hex=rgbHex(c.corrgb_r,c.corrgb_g,c.corrgb_b); return {cod:c.codgrade, nome:c.nome||'', hex:hex, borda:nearWhite(hex)}; });
+var cores = [];
+erpCores.forEach(function(c){
+  var f = figs[String(c.codimagem||'')], ok = rgbOk(c);
+  if (!f && !ok) return;
+  var hex = ok ? rgbHex(c.corrgb_r,c.corrgb_g,c.corrgb_b) : '';
+  cores.push({cod:c.codgrade, nome:c.nome||'', hex:hex, borda:hex?nearWhite(hex):false, fig:f?('data:'+(f.mime||'image/jpeg')+';base64,'+f.b64):''});
+});
 
 // ---- ícones do meio: do cadastro (icones_json) com fallback para os 5 padrão ----
 const ICON_LABELS = {easycare:'Easy Care',elasticidade:'Elasticidade',shape:'Shape',toquemacio:'Toque Macio',conforto:'Conforto'};
@@ -69,6 +79,10 @@ let swHtml='';
 for (let i=0;i<cores.length && i<14;i++){
   const c=cores[i]; const x=SW_X[i]!=null?SW_X[i]:(36.30+i*37.5); const lx=LG_X[i]!=null?LG_X[i]:x+14;
   const top = (i===8)?638.59:638.33;
+  if (c.fig){ // figura do ERP (188x248px): o quadrado dela (124px, a 32px da esquerda e 17px do topo) cai exatamente sobre a amostra do modelo
+    swHtml += '<img class="chip" src="'+c.fig+'" style="left:'+(x-7.63).toFixed(2)+'pt;top:'+(top-4.05).toFixed(2)+'pt">';
+    continue;
+  }
   var style = 'background:'+c.hex+';'+(c.borda?'border:1.5pt solid #000;':'');   // cor clara ganha contorno
   swHtml += '<div class="sw" style="left:'+x+'pt;top:'+top+'pt;'+style+'"></div>';
   const nm = esc(c.nome).replace(/ /g,'<br>'); // nomes de 2 palavras quebram
@@ -135,6 +149,7 @@ const html =
 +'.vdiv{position:absolute;width:.75pt;background:#000}'
 +'.list div{position:relative;padding-left:8.8pt}.bul{position:absolute;left:0;top:50%;width:2.25pt;height:2.25pt;border-radius:50%;background:#000;transform:translateY(-50%)}'
 +'.sw{position:absolute;width:29.57pt;height:31.19pt;border-radius:7.5pt}'
++'.chip{position:absolute;width:44.83pt;height:59.14pt;mix-blend-mode:multiply}'
 +'.foot-band{left:0;top:800.83pt;width:595.48pt;height:41.38pt;background:#CFB58A}'
 +'.folha-clip{left:95.35pt;top:812.28pt;width:20.26pt;height:19.51pt;overflow:hidden}.folha-clip img{position:absolute;left:-12.59pt;top:-13.75pt;width:45.77pt;height:45.77pt}'
 +'</style></head><body><div class="page">'
