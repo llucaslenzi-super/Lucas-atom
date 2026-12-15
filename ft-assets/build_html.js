@@ -15,11 +15,13 @@ function cleanNome(d){return String(d||'').replace(/#/g,'').replace(/\s+/g,' ').
 const cod   = p.codproduto || '';
 const nome  = fich.nome_exibicao ? fich.nome_exibicao : cleanNome(p.descricao);
 const comp  = String(p.composicao||'').toUpperCase();
-const larg  = p.largramada ? (Number(p.largramada)/100).toFixed(2).replace('.',',')+'m' : '';
-const gram  = p.gramramada ? p.gramramada+'g/m²' : '';
+const larg  = Number(p.largramada)>0 ? (Number(p.largramada)/100).toFixed(2).replace('.',',')+'m' : '';
+const gram  = Number(p.gramramada)>0 ? p.gramramada+'g/m²' : '';
 const rend  = p.rendimento || '';
-const pmed  = p.pesopadrao ? Math.round(Number(p.pesopadrao))+'KG' : '';
-const barca = fich.barca_override ? String(fich.barca_override) : ((p.pesopadrao && p.qtdemultipla) ? Math.round(Number(p.pesopadrao)*Number(p.qtdemultipla))+'KG' : '');
+const pmed  = Number(p.pesopadrao)>0 ? Math.round(Number(p.pesopadrao))+'KG' : '';
+const barca = fich.barca_override ? String(fich.barca_override) : ((Number(p.pesopadrao)>0 && Number(p.qtdemultipla)>0) ? Math.round(Number(p.pesopadrao)*Number(p.qtdemultipla))+'KG' : '');
+// linha de pesos: só imprime o que existe (ex.: produto comprado não tem barca de tingimento)
+const pesos = [pmed ? 'PESO MÉDIO DA PEÇA '+pmed : '', barca ? 'PESO DA BARCA DE TINGIMENTO '+barca : ''].filter(function(x){return x;}).join(' - ');
 // SOBRE A MALHA = cadastro (sobre_texto) com fallback para observacoesgerais do ERP
 const sobre = fich.sobre_texto || p.observacoesgerais || '';
 const carac = p.caracteristica_texto || fich.caracteristica_texto || '';
@@ -156,7 +158,7 @@ const html =
 +benHtml
 +'<div class="abs t-label" style="left:33.46pt;top:623.28pt">CARTELA DE CORES:</div>'
 +swHtml
-+'<div class="abs t-val ctr" style="left:297.18pt;top:704.9pt">PESO MÉDIO DA PEÇA '+esc(pmed)+' - PESO DA BARCA DE TINGIMENTO '+esc(barca)+'</div>'
++'<div class="abs t-val ctr" style="left:297.18pt;top:704.9pt">'+esc(pesos)+'</div>'
 +icHtml+icDiv
 +'<div class="abs foot-band"></div>'
 +'<div class="abs folha-clip"><img src="'+BASE+'folha.png"></div>'
