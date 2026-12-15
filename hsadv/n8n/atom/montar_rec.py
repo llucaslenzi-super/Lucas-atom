@@ -628,16 +628,18 @@ insert into atom_rec.evento (tipo, detalhe) values ($1, $2::jsonb) returning id;
 
 
 # --------------------------------------------------------------------------------------------------------------------
-# Conexão: a cada 5 minutos consulta o estado da instância; alerta uma vez por queda e uma vez na volta.
+# Conexão: a cada 5 minutos consulta o estado da instância; alerta só queda confirmada (duas checagens seguidas fora)
+# e a volta dessa queda.
 # --------------------------------------------------------------------------------------------------------------------
 def conexao(ids):
     w = WF('ATOM · REC · Conexão', '## ATOM · REC · Conexão\n\nA cada 5 minutos consulta connectionState na Evolution. '
-           'Grava em atom_rec.evento só quando o estado muda e alerta o número interno uma vez por queda e uma vez na '
-           'volta. Gerado por hsadv/n8n/atom/montar_rec.py.')
+           'Grava em atom_rec.evento quando o estado muda. Só alerta o número interno quando o WhatsApp continua fora '
+           'na checagem seguinte (queda confirmada) e avisa a volta só dessas quedas; as piscadas de reconexão que se '
+           'resolvem sozinhas ficam só no registro. Gerado por hsadv/n8n/atom/montar_rec.py.')
     w.no('A cada 5 minutos', 'n8n-nodes-base.scheduleTrigger', 1.2,
          {'rule': {'interval': [{'field': 'minutes', 'minutesInterval': 5}]}})
     w.no('Último estado', 'n8n-nodes-base.postgres', 2.6, sql("""
-select (select detalhe ->> 'estado' from atom_rec.evento
+select (select detalhe from atom_rec.evento
          where tipo = 'conexao' and detalhe ->> 'origem' = 'consulta' order by id desc limit 1) as ultimo,
        (select valor #>> '{}' from atom_rec.config where chave = 'numero_alertas') as numero,
        (select valor #>> '{}' from atom_rec.config where chave = 'instancia_evolution') as instancia;"""), cred=CRED_PG)
@@ -648,23 +650,40 @@ select (select detalhe ->> 'estado' from atom_rec.evento
         'options': {'timeout': 20000}}, cred=CRED_EVO, onError='continueRegularOutput', retryOnFail=True, maxTries=2,
         waitBetweenTries=5000)
     w.no('Mudou?', 'n8n-nodes-base.code', 2, code(r"""
+// Só avisa queda confirmada: fora em duas checagens seguidas. As "piscadas" de reconexão do WhatsApp Web
+// (connecting por segundos, várias vezes ao dia) ficam só no registro. A volta só é avisada se a queda foi avisada.
 const u = $('Último estado').first().json;
 const r = $json || {};
 const estado = String(((r.instance || {}).state) || (r.error ? 'sem_resposta' : 'desconhecido'));
-const ultimo = u.ultimo || null;
-if (estado === ultimo) return [];
-const caiu = estado !== 'open';
-const mensagens = [];
-if (u.numero && (caiu || ultimo)) {
-  mensagens.push({ telefone: u.numero, tipo: 'alerta', contato_externo: 'interno', texto: caiu
-    ? 'ATOM · Recepção: o WhatsApp do escritório está desconectado na Evolution (estado: ' + estado + '). O agente não recebe nem responde até reconectar.'
-    : 'ATOM · Recepção: o WhatsApp do escritório voltou a ficar conectado.' });
+const ant = (u.ultimo && typeof u.ultimo === 'object') ? u.ultimo : {};
+const ultimo = ant.estado || null;
+const avisado = ant.avisado === true;
+const agora = new Date().toISOString();
+const fora = estado !== 'open';
+const antesFora = ultimo !== null && ultimo !== 'open';
+const msg = (texto) => (u.numero ? [{ telefone: u.numero, tipo: 'alerta', contato_externo: 'interno', texto }] : []);
+let gravar = estado !== ultimo, novoAvisado = false, desde = null, mensagens = [];
+if (fora && !antesFora) {
+  desde = agora;                                    // primeira checagem fora: só registra e espera a próxima
+} else if (fora && antesFora) {
+  desde = ant.desde || agora;
+  novoAvisado = true;
+  if (!avisado) {                                   // continua fora na checagem seguinte: queda confirmada
+    gravar = true;
+    const min = Math.max(5, Math.round((Date.parse(agora) - Date.parse(desde)) / 60000));
+    mensagens = msg('ATOM · Recepção: o WhatsApp do escritório está desconectado há ' + min + ' min (estado: ' + estado + '). O agente não recebe nem responde até reconectar.');
+  }
+} else if (!fora && antesFora && avisado) {         // voltou de uma queda que foi avisada
+  const min = ant.desde ? Math.round((Date.parse(agora) - Date.parse(ant.desde)) / 60000) : 0;
+  mensagens = msg('ATOM · Recepção: o WhatsApp do escritório voltou a ficar conectado' + (min > 0 ? ' (ficou fora cerca de ' + min + ' min).' : '.'));
 }
-return [{ json: { estado, ultimo, mensagens, ensaio: false, instancia: u.instancia, partes_maximas: 1 } }];"""))
+if (!gravar) return [];
+return [{ json: { estado, ultimo, avisado: novoAvisado, desde, mensagens, ensaio: false, instancia: u.instancia, partes_maximas: 1 } }];"""))
     w.no('Gravar o estado', 'n8n-nodes-base.postgres', 2.6, sql("""
 insert into atom_rec.evento (tipo, detalhe)
-values ('conexao', jsonb_build_object('estado', $1, 'anterior', nullif($2, ''), 'origem', 'consulta')) returning id;""",
-        "[ $json.estado, $json.ultimo || '' ]"), cred=CRED_PG)
+values ('conexao', jsonb_strip_nulls(jsonb_build_object('estado', $1, 'anterior', nullif($2, ''), 'origem', 'consulta',
+        'avisado', $3::boolean, 'desde', nullif($4, '')))) returning id;""",
+        "[ $json.estado, $json.ultimo || '', $json.avisado === true, $json.desde || '' ]"), cred=CRED_PG)
     w.no('Alertar?', 'n8n-nodes-base.if', 2.2, se("$('Mudou?').first().json.mensagens.length > 0"))
     w.no('Montar o alerta', 'n8n-nodes-base.code', 2, code("return [{ json: $('Mudou?').first().json }];"))
     w.no('Envio do alerta', 'n8n-nodes-base.executeWorkflow', 1.2, chamar(ids.get('envio', 'pendente')))
