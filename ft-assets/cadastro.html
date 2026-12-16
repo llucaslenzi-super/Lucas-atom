@@ -63,6 +63,12 @@
   .muted{color:var(--muted);font-size:13px}
   .src{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.4;overflow-wrap:anywhere}
   .src b{color:var(--ink);font-weight:600}.src.warn{color:#8a5d0a}
+  .tag{font-size:11px;font-weight:700;text-transform:none;letter-spacing:0;padding:1px 8px;border-radius:10px;background:#ece9e2;color:var(--muted)}
+  .tag.erp{background:#eef3fa;color:#3f5f8a}.tag.tela{background:#faf0d9;color:#8a5d0a}
+  .tec{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .tec2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  @media(max-width:600px){.tec{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  input[readonly]{background:#f6f3ec;color:var(--ink);border-color:#ebe6dc;cursor:default}
   .filebtn{position:relative;overflow:hidden;display:inline-block}.filebtn input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer}
   .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   /* foto do topo */
@@ -150,20 +156,49 @@
           </div>
         </div>
         <div class="sec">
-          <h3>Título</h3>
+          <h3>Título <span class="tag" id="tagNome"></span></h3>
           <input type="text" id="f_nome" maxlength="60">
           <div class="src" id="srcNome"></div>
         </div>
         <div class="sec">
-          <h3>Sobre a malha</h3>
+          <h3>Dados técnicos <span class="tag erp">do ERP</span></h3>
+          <div class="tec">
+            <div><label for="t_comp">Composição</label><input type="text" id="t_comp" readonly></div>
+            <div><label for="t_larg">Largura</label><input type="text" id="t_larg" readonly></div>
+            <div><label for="t_gram">Gramatura</label><input type="text" id="t_gram" readonly></div>
+            <div><label for="t_rend">Rendimento</label><input type="text" id="t_rend" readonly></div>
+          </div>
+        </div>
+        <div class="sec">
+          <h3>Sobre a malha <span class="tag" id="tagSobre"></span></h3>
           <textarea id="f_sobre"></textarea>
           <div class="src" id="srcSobre"></div>
         </div>
         <div class="sec">
-          <h3>Benefícios <small id="cntBen"></small></h3>
+          <h3>Benefícios <span class="tag" id="tagBen"></span> <small id="cntBen"></small></h3>
           <div id="benList"></div>
           <button class="btn ghost sm" id="addBenef">+ benefício</button>
           <div class="src" id="srcBen"></div>
+        </div>
+        <div class="sec">
+          <h3>Sugestões de uso <span class="tag" id="tagSug"></span> <small id="cntSug"></small></h3>
+          <div id="sugList"></div>
+          <button class="btn ghost sm" id="addSug">+ sugestão</button>
+          <div class="src" id="srcSug"></div>
+        </div>
+        <div class="sec">
+          <h3>Cartela de cores <small id="cartelaResumo"></small></h3>
+          <div class="cartela" id="cartelaErp"></div>
+          <div id="cartelaAvisos"></div>
+          <div class="src">Só leitura, vem do ERP: cor ativa do produto, em Coleção Atual (1), com figura ou RGB no Cadastro de Cores.</div>
+        </div>
+        <div class="sec">
+          <h3>Pesos</h3>
+          <div class="tec2">
+            <div><label for="t_pmed">Peso médio da peça <span class="tag erp">do ERP</span></label><input type="text" id="t_pmed" readonly></div>
+            <div><label for="f_barca">Peso da barca de tingimento <span class="tag" id="tagBarca"></span></label><input type="text" id="f_barca" maxlength="20"></div>
+          </div>
+          <div class="src" id="srcBarca"></div>
         </div>
         <div class="sec">
           <h3>Ícones <small id="cntIc"></small></h3>
@@ -178,24 +213,6 @@
             </div>
           </details>
         </div>
-        <div class="sec">
-          <h3>Sugestões de uso <small id="cntSug"></small></h3>
-          <div id="sugList"></div>
-          <button class="btn ghost sm" id="addSug">+ sugestão</button>
-          <div class="src" id="srcSug"></div>
-        </div>
-        <div class="sec">
-          <h3>Cartela de cores <small id="cartelaResumo"></small></h3>
-          <div class="cartela" id="cartelaErp"></div>
-          <div id="cartelaAvisos"></div>
-          <div class="src">Só leitura, vem do ERP: cor ativa do produto, em Coleção Atual (1), com figura ou RGB no Cadastro de Cores.</div>
-        </div>
-        <details class="sec" id="ajustes">
-          <summary>Ajustes</summary>
-          <label for="f_barca">Peso da barca de tingimento</label>
-          <input type="text" id="f_barca" maxlength="20" style="max-width:220px">
-          <div class="src" id="srcBarca"></div>
-        </details>
       </div>
       <div class="ed-right" id="edRight">
         <div class="pv-box" id="pvBox"><iframe class="pv-frame" id="pdfFrame" title="Preview da ficha" scrolling="no"></iframe></div>
@@ -326,14 +343,27 @@
       var icons=res[0]||[], fichas=res[1]||[], pd=res[2]||{};
       var fich=(Array.isArray(fichas)?fichas:[]).filter(function(f){return String(f.codproduto)===String(cod);})[0]||{};
       state.ficha=fich;
-      var peso=Number(pd.pesopadrao), mult=Number(pd.qtdemultipla);
+      // valores do ERP formatados como na ficha (nó "Build HTML")
+      var peso=Number(pd.pesopadrao), mult=Number(pd.qtdemultipla), larg=Number(pd.largramada), gram=Number(pd.gramramada);
       state.erp={nome:cleanNome(pd.descricao),obs:String(pd.observacoesgerais||'').trim(),ben:lista(pd.descricaocompacta1),sug:lista(pd.descricaoalternativa),
-        barca:(Number(pd.barca)>0)?Math.round(Number(pd.barca))+'KG':((peso>0&&mult>0)?Math.round(peso*mult)+'KG':'')};
-      $('f_nome').value=fich.nome_exibicao||''; $('f_sobre').value=fich.sobre_texto||'';
-      $('f_barca').value=fich.barca_override||''; $('ajustes').open=!!fich.barca_override;
-      try{state.benef=fich.beneficios_json?JSON.parse(fich.beneficios_json):[];}catch(e){state.benef=[];}
-      try{state.sug=fich.sugestoes_json?JSON.parse(fich.sugestoes_json):[];}catch(e){state.sug=[];}
-      if(!Array.isArray(state.benef))state.benef=[]; if(!Array.isArray(state.sug))state.sug=[];
+        barca:(peso>0&&mult>0)?Math.round(peso*mult)+'KG':''};
+      $('t_comp').value=String(pd.composicao||'').trim().toUpperCase();
+      $('t_larg').value=larg>0?(larg/100).toFixed(2).replace('.',',')+'m':'';
+      $('t_gram').value=gram>0?String(pd.gramramada).trim()+'g/m²':'';
+      $('t_rend').value=String(pd.rendimento||'').trim();
+      $('t_pmed').value=peso>0?Math.round(peso)+'KG':'';
+      // cada caixa abre com o que vai sair na ficha: o da tela, se houver; senão o do ERP; vazio só sem informação
+      $('f_nome').value=fich.nome_exibicao||state.erp.nome;
+      $('f_sobre').value=fich.sobre_texto||state.erp.obs;
+      $('f_barca').value=fich.barca_override||state.erp.barca;
+      $('f_nome').placeholder=state.erp.nome?('Vazio: a ficha usa o ERP: '+state.erp.nome):'Sem nome no ERP';
+      $('f_sobre').placeholder=state.erp.obs?('Vazio: a ficha usa o ERP: '+state.erp.obs):'Sem texto no ERP';
+      $('f_barca').placeholder=state.erp.barca?('Vazio: usa o ERP: '+state.erp.barca):'';
+      var b=[],s=[];
+      try{b=fich.beneficios_json?JSON.parse(fich.beneficios_json):[];}catch(e){b=[];}
+      try{s=fich.sugestoes_json?JSON.parse(fich.sugestoes_json):[];}catch(e){s=[];}
+      b=Array.isArray(b)?limpos(b):[]; s=Array.isArray(s)?limpos(s):[];
+      state.benef=b.length?b:state.erp.ben.slice(); state.sug=s.length?s:state.erp.sug.slice();
       renderList($('benList'),state.benef); renderList($('sugList'),state.sug);
       state.icones=(Array.isArray(icons)?icons:[]).filter(function(i){return (i.grupo||'meio')==='meio';}).map(function(i){i._sel=false;i._pos=0;return i;});
       var selIc=[]; try{selIc=fich.icones_json?JSON.parse(fich.icones_json):[];}catch(e){selIc=[];}
@@ -351,36 +381,43 @@
   });
   window.addEventListener('beforeunload', function(e){ if(state.dirty){ e.preventDefault(); e.returnValue=''; } });
 
-  // uma linha por campo: de onde vem o que vai para a ficha
+  // etiqueta ao lado do nome do campo: de onde vem o que está na caixa
+  function setTag(id,temValor,igualErp,temErp){
+    var t=$(id);
+    if(!temValor){ t.textContent=temErp?'vazio: usa o ERP':'sem informação no ERP'; t.className='tag'; }
+    else if(igualErp){ t.textContent='do ERP'; t.className='tag erp'; }
+    else { t.textContent='alterado na tela'; t.className='tag tela'; }
+  }
+  function tagTexto(id,v,erpV){setTag(id,!!v,v===erpV,!!erpV);}
+  function trimLista(arr){return limpos(arr).map(function(x){return x.trim();});}
+  function igual(a,b){return JSON.stringify(a)===JSON.stringify(b);}
+  // só avisos: o resto a própria caixa mostra
   function updateSources(){
     var e=state.erp;
-    var nm=$('f_nome').value.trim(), eff=nm||e.nome, longo=titleEm(eff)>8.9?' · nome comprido: sai mais estreito na ficha':'';
+    var nm=$('f_nome').value.trim(), eff=nm||e.nome;
     $('edTtl').textContent=eff||('Artigo '+state.cod);
-    if(nm) setSrc('srcNome', longo?longo.slice(3):'');
-    else if(e.nome) setSrc('srcNome','Vazio: usa o nome do ERP: <b>'+esc(e.nome)+'</b>'+longo);
-    else setSrc('srcNome','Vazio na tela e no ERP.',true);
+    tagTexto('tagNome',nm,e.nome);
+    setSrc('srcNome', titleEm(eff)>8.9?'Nome comprido: sai mais estreito na ficha.':'');
 
-    var sb=$('f_sobre').value.trim(), lim=(limpos(state.benef).length||e.ben.length)?300:650;
-    if(sb) setSrc('srcSobre', sb.length+' de ~'+lim+' letras'+(sb.length>lim?' · passou do espaço: o fim é cortado na ficha':''), sb.length>lim);
-    else if(e.obs) setSrc('srcSobre','Vazio: usa o ERP (Observações Gerais): <b>'+esc(e.obs)+'</b>');
-    else setSrc('srcSobre','Vazio na tela e no ERP (Observações Gerais): sai em branco na ficha.',true);
+    var sb=$('f_sobre').value.trim(), lim=(trimLista(state.benef).length||e.ben.length)?300:650;
+    tagTexto('tagSobre',sb,e.obs);
+    setSrc('srcSobre', sb.length>lim?(sb.length+' de ~'+lim+' letras: passou do espaço, o fim é cortado na ficha.'):'', true);
 
-    listSrc('srcBen','cntBen','addBenef',state.benef,e.ben,MAX_BEN,'Desc. Compacta 1','não aparece na ficha');
-    listSrc('srcSug','cntSug','addSug',state.sug,e.sug,MAX_SUG,'Descrição Alternativa','fica em branco na ficha');
+    listSrc('srcBen','cntBen','addBenef','tagBen',state.benef,e.ben,MAX_BEN);
+    listSrc('srcSug','cntSug','addSug','tagSug',state.sug,e.sug,MAX_SUG);
 
-    if($('f_barca').value.trim()) setSrc('srcBarca', e.barca?('Vale o da tela no lugar do ERP ('+esc(e.barca)+').'):'');
-    else if(e.barca) setSrc('srcBarca','Vazio: usa o ERP: <b>'+esc(e.barca)+'</b>');
-    else setSrc('srcBarca','Vazio na tela e no ERP: a linha da barca não aparece na ficha.');
+    tagTexto('tagBarca',$('f_barca').value.trim(),e.barca);
+    setSrc('srcBarca','');
     renderMarks();
   }
-  function listSrc(srcId,cntId,btnId,arr,erp,max,campo,vazio){
-    var n=limpos(arr).length;
+  function listSrc(srcId,cntId,btnId,tagId,arr,erp,max){
+    var a=trimLista(arr), n=a.length;
     $(cntId).textContent=n?(n+' de '+max):'';
     $(btnId).disabled=arr.length>=max;
+    setTag(tagId, n>0, igual(a,erp), erp.length>0);
     if(n>max) setSrc(srcId,'Passou de '+max+': os últimos são cortados na ficha.',true);
-    else if(n) setSrc(srcId, erp.length?'O ERP também tem texto, mas vale o da tela.':'');
-    else if(erp.length) setSrc(srcId,'Vazio: usa o ERP ('+campo+'): <b>'+esc(erp.join(' · '))+'</b>');
-    else setSrc(srcId,'Vazio na tela e no ERP ('+campo+'): '+vazio+'.');
+    else if(!n && erp.length) setSrc(srcId,'Sem itens: a ficha usa o ERP: <b>'+esc(erp.join(' · '))+'</b>');
+    else setSrc(srcId,'');
   }
   function renderMarks(){
     var foto=!!state.ficha.hero_asset, texto=!!($('f_sobre').value.trim()||state.erp.obs), n=state.nCores;
@@ -475,7 +512,7 @@
     });
     var n=selectedIconsOrdered().length;
     $('cntIc').textContent=n?(n+' na ficha'):'';
-    setSrc('srcIc', n?'O número é a ordem na ficha. Para mudar a ordem, desmarque e marque de novo.':'Nenhum marcado: a ficha usa os 5 padrão (Easy Care, Elasticidade, Shape, Toque Macio, Conforto).');
+    setSrc('srcIc', n?'O número é a ordem na ficha. Para mudar a ordem, desmarque e marque de novo.':'Nenhum marcado: a ficha sai sem ícones.');
   }
   $('ic_file').addEventListener('change',function(e){var f=e.target.files[0];$('ic_fname').textContent=f?f.name:'Escolher PNG';});
   $('addIcon').addEventListener('click',function(){
@@ -496,8 +533,12 @@
     if(!state.cod){toast('Carregue um produto','bad');return Promise.reject(new Error('sem produto'));}
     var btn=$('btnSaveAll'); btn.disabled=true; btn.innerHTML='<span class="spin"></span> salvando';
     function fim(){btn.disabled=false;btn.textContent='Salvar';}
+    // grava só o que é diferente do ERP: o que não foi mexido continua acompanhando o ERP
     // caracteristica_texto não tem campo na tela: reenvia o valor gravado para não apagar
-    var ficha={codproduto:state.cod,nome_exibicao:$('f_nome').value.trim(),caracteristica_texto:state.ficha.caracteristica_texto||'',barca_override:$('f_barca').value.trim(),hero_asset:state.ficha.hero_asset||'',sobre_texto:$('f_sobre').value.trim(),beneficios_json:JSON.stringify(limpos(state.benef)),sugestoes_json:JSON.stringify(limpos(state.sug)),icones_json:JSON.stringify(selectedIconsOrdered().map(function(i){return {id:i.icone_id,label:i.label};}))};
+    var e=state.erp;
+    function dif(v,erpV){v=String(v||'').trim();return v===erpV?'':v;}
+    function difLista(arr,erpL){var a=trimLista(arr);return igual(a,erpL)?[]:a;}
+    var ficha={codproduto:state.cod,nome_exibicao:dif($('f_nome').value,e.nome),caracteristica_texto:state.ficha.caracteristica_texto||'',barca_override:dif($('f_barca').value,e.barca),hero_asset:state.ficha.hero_asset||'',sobre_texto:dif($('f_sobre').value,e.obs),beneficios_json:JSON.stringify(difLista(state.benef,e.ben)),sugestoes_json:JSON.stringify(difLista(state.sug,e.sug)),icones_json:JSON.stringify(selectedIconsOrdered().map(function(i){return {id:i.icone_id,label:i.label};}))};
     return post('/ft-cad/ficha',ficha)
       .then(function(){fim();setDirty(false);$('edState').textContent='salvo ✓';toast('Salvo','ok');return true;})
       .catch(function(){fim();toast('Erro ao salvar','bad');throw new Error('save');});

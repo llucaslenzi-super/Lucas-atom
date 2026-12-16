@@ -62,15 +62,11 @@ erpCores.forEach(function(c){
   cores.push({cod:c.codgrade, nome:c.nome||'', hex:hex, borda:hex?nearWhite(hex):false, fig:f?('data:'+(f.mime||'image/jpeg')+';base64,'+f.b64):''});
 });
 
-// ---- ícones do meio: do cadastro (icones_json) com fallback para os 5 padrão ----
+// ---- ícones do meio: só os marcados no cadastro (icones_json); nenhum marcado = ficha sem ícones ----
 const ICON_LABELS = {easycare:'Easy Care',elasticidade:'Elasticidade',shape:'Shape',toquemacio:'Toque Macio',conforto:'Conforto'};
 var icItems=[]; try{ icItems = fich.icones_json ? JSON.parse(fich.icones_json) : []; }catch(e){ icItems=[]; }
-var icones;
-if (icItems.length){
-  icones = icItems.map(function(it){ if(typeof it==='string'){ return {id:it, label:ICON_LABELS[it]||it}; } return {id:it.id, label:it.label||ICON_LABELS[it.id]||it.id}; });
-} else {
-  icones = [{id:'easycare',label:'Easy Care'},{id:'elasticidade',label:'Elasticidade'},{id:'shape',label:'Shape'},{id:'toquemacio',label:'Toque Macio'},{id:'conforto',label:'Conforto'}];
-}
+if (!Array.isArray(icItems)) icItems=[];
+var icones = icItems.filter(function(it){ return it && (typeof it==='string' || it.id); }).map(function(it){ if(typeof it==='string'){ return {id:it, label:ICON_LABELS[it]||it}; } return {id:it.id, label:it.label||ICON_LABELS[it.id]||it.id}; });
 
 // ---- cartela: posições exatas do mapa (14 amostras) ----
 const SW_X = [36.30,73.96,111.73,149.39,187.06,224.73,262.39,300.06,338.58,374.84,412.04,449.25,486.46,523.67];
