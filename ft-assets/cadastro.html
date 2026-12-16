@@ -63,8 +63,6 @@
   .muted{color:var(--muted);font-size:13px}
   .src{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.4;overflow-wrap:anywhere}
   .src b{color:var(--ink);font-weight:600}.src.warn{color:#8a5d0a}
-  .tag{font-size:11px;font-weight:700;text-transform:none;letter-spacing:0;padding:1px 8px;border-radius:10px;background:#ece9e2;color:var(--muted)}
-  .tag.erp{background:#eef3fa;color:#3f5f8a}.tag.tela{background:#faf0d9;color:#8a5d0a}
   .tec{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
   .tec2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   @media(max-width:600px){.tec{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -156,12 +154,12 @@
           </div>
         </div>
         <div class="sec">
-          <h3>Título <span class="tag" id="tagNome"></span></h3>
+          <h3>Título</h3>
           <input type="text" id="f_nome" maxlength="60">
           <div class="src" id="srcNome"></div>
         </div>
         <div class="sec">
-          <h3>Dados técnicos <span class="tag erp">do ERP</span></h3>
+          <h3>Dados técnicos</h3>
           <div class="tec">
             <div><label for="t_comp">Composição</label><input type="text" id="t_comp" readonly></div>
             <div><label for="t_larg">Largura</label><input type="text" id="t_larg" readonly></div>
@@ -170,18 +168,18 @@
           </div>
         </div>
         <div class="sec">
-          <h3>Sobre a malha <span class="tag" id="tagSobre"></span></h3>
+          <h3>Sobre a malha</h3>
           <textarea id="f_sobre"></textarea>
           <div class="src" id="srcSobre"></div>
         </div>
         <div class="sec">
-          <h3>Benefícios <span class="tag" id="tagBen"></span> <small id="cntBen"></small></h3>
+          <h3>Benefícios <small id="cntBen"></small></h3>
           <div id="benList"></div>
           <button class="btn ghost sm" id="addBenef">+ benefício</button>
           <div class="src" id="srcBen"></div>
         </div>
         <div class="sec">
-          <h3>Sugestões de uso <span class="tag" id="tagSug"></span> <small id="cntSug"></small></h3>
+          <h3>Sugestões de uso <small id="cntSug"></small></h3>
           <div id="sugList"></div>
           <button class="btn ghost sm" id="addSug">+ sugestão</button>
           <div class="src" id="srcSug"></div>
@@ -195,8 +193,8 @@
         <div class="sec">
           <h3>Pesos</h3>
           <div class="tec2">
-            <div><label for="t_pmed">Peso médio da peça <span class="tag erp">do ERP</span></label><input type="text" id="t_pmed" readonly></div>
-            <div><label for="f_barca">Peso da barca de tingimento <span class="tag" id="tagBarca"></span></label><input type="text" id="f_barca" maxlength="20"></div>
+            <div><label for="t_pmed">Peso médio da peça</label><input type="text" id="t_pmed" readonly></div>
+            <div><label for="f_barca">Peso da barca de tingimento</label><input type="text" id="f_barca" maxlength="20"></div>
           </div>
           <div class="src" id="srcBarca"></div>
         </div>
@@ -356,9 +354,6 @@
       $('f_nome').value=fich.nome_exibicao||state.erp.nome;
       $('f_sobre').value=fich.sobre_texto||state.erp.obs;
       $('f_barca').value=fich.barca_override||state.erp.barca;
-      $('f_nome').placeholder=state.erp.nome?('Vazio: a ficha usa o ERP: '+state.erp.nome):'Sem nome no ERP';
-      $('f_sobre').placeholder=state.erp.obs?('Vazio: a ficha usa o ERP: '+state.erp.obs):'Sem texto no ERP';
-      $('f_barca').placeholder=state.erp.barca?('Vazio: usa o ERP: '+state.erp.barca):'';
       var b=[],s=[];
       try{b=fich.beneficios_json?JSON.parse(fich.beneficios_json):[];}catch(e){b=[];}
       try{s=fich.sugestoes_json?JSON.parse(fich.sugestoes_json):[];}catch(e){s=[];}
@@ -381,14 +376,6 @@
   });
   window.addEventListener('beforeunload', function(e){ if(state.dirty){ e.preventDefault(); e.returnValue=''; } });
 
-  // etiqueta ao lado do nome do campo: de onde vem o que está na caixa
-  function setTag(id,temValor,igualErp,temErp){
-    var t=$(id);
-    if(!temValor){ t.textContent=temErp?'vazio: usa o ERP':'sem informação no ERP'; t.className='tag'; }
-    else if(igualErp){ t.textContent='do ERP'; t.className='tag erp'; }
-    else { t.textContent='alterado na tela'; t.className='tag tela'; }
-  }
-  function tagTexto(id,v,erpV){setTag(id,!!v,v===erpV,!!erpV);}
   function trimLista(arr){return limpos(arr).map(function(x){return x.trim();});}
   function igual(a,b){return JSON.stringify(a)===JSON.stringify(b);}
   // só avisos: o resto a própria caixa mostra
@@ -396,25 +383,20 @@
     var e=state.erp;
     var nm=$('f_nome').value.trim(), eff=nm||e.nome;
     $('edTtl').textContent=eff||('Artigo '+state.cod);
-    tagTexto('tagNome',nm,e.nome);
     setSrc('srcNome', titleEm(eff)>8.9?'Nome comprido: sai mais estreito na ficha.':'');
 
     var sb=$('f_sobre').value.trim(), lim=(trimLista(state.benef).length||e.ben.length)?300:650;
-    tagTexto('tagSobre',sb,e.obs);
     setSrc('srcSobre', sb.length>lim?(sb.length+' de ~'+lim+' letras: passou do espaço, o fim é cortado na ficha.'):'', true);
 
-    listSrc('srcBen','cntBen','addBenef','tagBen',state.benef,e.ben,MAX_BEN);
-    listSrc('srcSug','cntSug','addSug','tagSug',state.sug,e.sug,MAX_SUG);
-
-    tagTexto('tagBarca',$('f_barca').value.trim(),e.barca);
+    listSrc('srcBen','cntBen','addBenef',state.benef,e.ben,MAX_BEN);
+    listSrc('srcSug','cntSug','addSug',state.sug,e.sug,MAX_SUG);
     setSrc('srcBarca','');
     renderMarks();
   }
-  function listSrc(srcId,cntId,btnId,tagId,arr,erp,max){
+  function listSrc(srcId,cntId,btnId,arr,erp,max){
     var a=trimLista(arr), n=a.length;
     $(cntId).textContent=n?(n+' de '+max):'';
     $(btnId).disabled=arr.length>=max;
-    setTag(tagId, n>0, igual(a,erp), erp.length>0);
     if(n>max) setSrc(srcId,'Passou de '+max+': os últimos são cortados na ficha.',true);
     else if(!n && erp.length) setSrc(srcId,'Sem itens: a ficha usa o ERP: <b>'+esc(erp.join(' · '))+'</b>');
     else setSrc(srcId,'');
