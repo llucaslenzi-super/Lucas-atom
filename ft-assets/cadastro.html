@@ -80,6 +80,16 @@
   .ic .nm{font-size:11px;font-weight:600;line-height:1.2;text-align:center}
   .ic.on{border-color:var(--cream-d);background:#fdfbf6;color:var(--ink)}.ic.on img{opacity:1}
   .ic .n{position:absolute;top:4px;right:5px;min-width:17px;height:17px;border-radius:9px;background:var(--ink);color:#fff;font-size:11px;font-weight:700;line-height:17px;text-align:center}
+  .icw{position:relative}
+  .icx{position:absolute;top:-6px;left:-6px;width:18px;height:18px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--muted);font-size:10px;line-height:1;cursor:pointer;padding:0;display:none}
+  .icw:hover .icx,.icx:focus{display:block}.icx:hover{color:var(--bad);border-color:var(--bad)}
+  @media(hover:none){.icx{display:block}}
+  /* (i): de onde vem o dado */
+  .inf{display:inline-flex;align-items:center;justify-content:center;align-self:center;width:16px;height:16px;border-radius:50%;border:1.5px solid var(--muted);background:#fff;color:var(--muted);font:italic 700 11px/1 Georgia,serif;cursor:pointer;padding:0;margin-left:4px;vertical-align:middle;text-transform:none;letter-spacing:0;flex-shrink:0}
+  .inf:hover,.inf.on{border-color:var(--ink);color:var(--ink)}
+  .pop{position:absolute;z-index:50;width:300px;max-width:calc(100vw - 24px);background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:10px 12px;font-size:12px;line-height:1.5;color:var(--ink);overflow-wrap:anywhere}
+  .pop .ln{margin-bottom:4px}.pop .vz{margin-top:6px;color:#8a5d0a;font-weight:600}.pop .tem{margin-top:6px;color:var(--muted)}
+  .spin.dk{border-color:#0003;border-top-color:var(--ink)}
   /* cartela */
   .cartela{display:flex;gap:6px;flex-wrap:wrap;min-height:10px}
   .fig{width:60px;height:79px;border:1px solid var(--line);border-radius:6px;background:#fff;object-fit:contain;display:block}
@@ -136,6 +146,7 @@
       <button class="btn ghost sm" id="btnBack">← Painel</button>
       <div><div class="ttl" id="edTtl">—</div><div class="cod" id="edCod"></div></div>
       <div class="marks" id="edMarks"></div>
+      <button class="btn ghost sm" id="btnErp" title="Busca agora no ERP os dados deste produto">↻ Atualizar do ERP</button>
       <div style="flex:1"></div>
       <span class="ed-state" id="edState"></span>
       <button class="btn" id="btnSaveAll">Salvar</button>
@@ -154,38 +165,38 @@
           </div>
         </div>
         <div class="sec">
-          <h3>Título</h3>
+          <h3>Título <button type="button" class="inf" data-k="nome" aria-label="De onde vem este dado">i</button></h3>
           <input type="text" id="f_nome" maxlength="60">
           <div class="src" id="srcNome"></div>
         </div>
         <div class="sec">
           <h3>Dados técnicos</h3>
           <div class="tec">
-            <div><label for="t_comp">Composição</label><input type="text" id="t_comp" readonly></div>
-            <div><label for="t_larg">Largura</label><input type="text" id="t_larg" readonly></div>
-            <div><label for="t_gram">Gramatura</label><input type="text" id="t_gram" readonly></div>
-            <div><label for="t_rend">Rendimento</label><input type="text" id="t_rend" readonly></div>
+            <div><label for="t_comp">Composição<button type="button" class="inf" data-k="comp" aria-label="De onde vem este dado">i</button></label><input type="text" id="t_comp" readonly></div>
+            <div><label for="t_larg">Largura<button type="button" class="inf" data-k="larg" aria-label="De onde vem este dado">i</button></label><input type="text" id="t_larg" readonly></div>
+            <div><label for="t_gram">Gramatura<button type="button" class="inf" data-k="gram" aria-label="De onde vem este dado">i</button></label><input type="text" id="t_gram" readonly></div>
+            <div><label for="t_rend">Rendimento<button type="button" class="inf" data-k="rend" aria-label="De onde vem este dado">i</button></label><input type="text" id="t_rend" readonly></div>
           </div>
         </div>
         <div class="sec">
-          <h3>Sobre a malha</h3>
+          <h3>Sobre a malha <button type="button" class="inf" data-k="sobre" aria-label="De onde vem este dado">i</button></h3>
           <textarea id="f_sobre"></textarea>
           <div class="src" id="srcSobre"></div>
         </div>
         <div class="sec">
-          <h3>Benefícios <small id="cntBen"></small></h3>
+          <h3>Benefícios <button type="button" class="inf" data-k="ben" aria-label="De onde vem este dado">i</button> <small id="cntBen"></small></h3>
           <div id="benList"></div>
           <button class="btn ghost sm" id="addBenef">+ benefício</button>
           <div class="src" id="srcBen"></div>
         </div>
         <div class="sec">
-          <h3>Sugestões de uso <small id="cntSug"></small></h3>
+          <h3>Sugestões de uso <button type="button" class="inf" data-k="sug" aria-label="De onde vem este dado">i</button> <small id="cntSug"></small></h3>
           <div id="sugList"></div>
           <button class="btn ghost sm" id="addSug">+ sugestão</button>
           <div class="src" id="srcSug"></div>
         </div>
         <div class="sec">
-          <h3>Cartela de cores <small id="cartelaResumo"></small></h3>
+          <h3>Cartela de cores <button type="button" class="inf" data-k="cart" aria-label="De onde vem este dado">i</button> <small id="cartelaResumo"></small></h3>
           <div class="cartela" id="cartelaErp"></div>
           <div id="cartelaAvisos"></div>
           <div class="src">Só leitura, vem do ERP: cor ativa do produto, em Coleção Atual (1), com figura ou RGB no Cadastro de Cores.</div>
@@ -193,8 +204,8 @@
         <div class="sec">
           <h3>Pesos</h3>
           <div class="tec2">
-            <div><label for="t_pmed">Peso médio da peça</label><input type="text" id="t_pmed" readonly></div>
-            <div><label for="f_barca">Peso da barca de tingimento</label><input type="text" id="f_barca" maxlength="20"></div>
+            <div><label for="t_pmed">Peso médio da peça<button type="button" class="inf" data-k="pmed" aria-label="De onde vem este dado">i</button></label><input type="text" id="t_pmed" readonly></div>
+            <div><label for="f_barca">Peso da barca de tingimento<button type="button" class="inf" data-k="barca" aria-label="De onde vem este dado">i</button></label><input type="text" id="f_barca" maxlength="20"></div>
           </div>
           <div class="src" id="srcBarca"></div>
         </div>
@@ -251,6 +262,7 @@
   </div>
 </div>
 
+<div class="pop hidden" id="pop"></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -270,7 +282,7 @@
   function show(v){document.querySelectorAll('.view').forEach(function(x){x.classList.remove('active');});$('view-'+v).classList.add('active');window.scrollTo(0,0);}
 
   var MAX_BEN=5, MAX_SUG=10, MAX_PAINEL=400;
-  var state={painel:[],cod:null,icones:[],ficha:{},benef:[],sug:[],erp:{nome:'',obs:'',ben:[],sug:[],barca:''},nCores:null,dirty:false,heroT:0};
+  var state={painel:[],cod:null,icones:[],ficha:{},benef:[],sug:[],erp:{nome:'',obs:'',ben:[],sug:[],barca:''},nCores:null,dirty:false,heroT:0,erpVal:{}};
   var filtroStatus='todos';
 
   // ============ PAINEL ============
@@ -278,6 +290,7 @@
     $('painelMsg').textContent='Carregando produtos...'; $('painelMsg').classList.remove('hidden');
     get(API+'/ft-cad/produtos-malha').then(function(r){
       state.painel=(r&&r.produtos)||[];
+      $('hstatus').textContent=(r&&r.erp_sync)?('ERP copiado em '+fmtSync(r.erp_sync)):'';
       var rz=(r&&r.resumo)||{};
       $('stats').innerHTML=
         statCard('', rz.total||state.painel.length, 'Produtos')+
@@ -330,14 +343,15 @@
 
   function openEditor(cod){
     cod=String(cod).replace(/[^0-9A-Za-z]/g,''); state.cod=cod; state.nCores=null;
-    state.ficha={}; state.benef=[]; state.sug=[]; state.icones=[]; state.erp={nome:'',obs:'',ben:[],sug:[],barca:''};
+    state.ficha={}; state.benef=[]; state.sug=[]; state.icones=[]; state.erp={nome:'',obs:'',ben:[],sug:[],barca:''}; state.erpVal={}; hidePop();
     $('edTtl').textContent='Carregando...'; $('edCod').textContent='Artigo '+cod; $('edMarks').innerHTML=''; setDirty(false);
-    show('editor'); fitPreview();
+    show('editor'); fitPreview(); refreshPreview();   // o preview já começa junto com o resto
     Promise.all([
       get(API+'/ft-cad/read?table=ft_icones_catalogo'),
       get(API+'/ft-cad/read?table=ft_fichas'),
       get(API+'/ft-cad/produto-dados?codproduto='+encodeURIComponent(cod))
     ]).then(function(res){
+      if(state.cod!==cod) return;
       var icons=res[0]||[], fichas=res[1]||[], pd=res[2]||{};
       var fich=(Array.isArray(fichas)?fichas:[]).filter(function(f){return String(f.codproduto)===String(cod);})[0]||{};
       state.ficha=fich;
@@ -350,6 +364,9 @@
       $('t_gram').value=gram>0?String(pd.gramramada).trim()+'g/m²':'';
       $('t_rend').value=String(pd.rendimento||'').trim();
       $('t_pmed').value=peso>0?Math.round(peso)+'KG':'';
+      // o que veio do ERP em cada campo (para o (i))
+      state.erpVal={nome:state.erp.nome,comp:$('t_comp').value,larg:$('t_larg').value,gram:$('t_gram').value,rend:$('t_rend').value,sobre:state.erp.obs,ben:state.erp.ben.join(' · '),sug:state.erp.sug.join(' · '),pmed:$('t_pmed').value,barca:state.erp.barca};
+      $('edCod').textContent='Artigo '+cod+(pd.erp_sync?(' · ERP copiado em '+fmtSync(pd.erp_sync)):'');
       // cada caixa abre com o que vai sair na ficha: o da tela, se houver; senão o do ERP; vazio só sem informação
       $('f_nome').value=fich.nome_exibicao||state.erp.nome;
       $('f_sobre').value=fich.sobre_texto||state.erp.obs;
@@ -367,7 +384,6 @@
       state.heroT=Date.now(); renderHero();
       updateSources();
       loadCartelaErp(cod);
-      refreshPreview();
     }).catch(function(){ $('edTtl').textContent='Erro ao carregar'; toast('Erro ao carregar produto','bad'); });
   }
   $('btnBack').addEventListener('click', function(){
@@ -490,7 +506,10 @@
       b.appendChild(img); b.appendChild(nm);
       if(ic._sel){var n=document.createElement('span'); n.className='n'; n.textContent=ic._pos; b.appendChild(n);}
       b.addEventListener('click',function(){ if(ic._sel){ic._sel=false;ic._pos=0;}else{ic._sel=true;ic._pos=999;} renumIcones(); renderIcones(); setDirty(true); });
-      box.appendChild(b);
+      var w=document.createElement('div'); w.className='icw';
+      var x=document.createElement('button'); x.type='button'; x.className='icx'; x.textContent='✕'; x.title='Excluir este ícone do catálogo'; x.setAttribute('aria-label','Excluir o ícone '+(ic.label||ic.icone_id));
+      x.addEventListener('click',function(){ delIcone(ic); });
+      w.appendChild(b); w.appendChild(x); box.appendChild(w);
     });
     var n=selectedIconsOrdered().length;
     $('cntIc').textContent=n?(n+' na ficha'):'';
@@ -510,7 +529,69 @@
       .catch(function(){toast('Erro ao salvar ícone','bad');});
   });
 
+  function delIcone(ic){
+    if(!window.confirm('Excluir o ícone "'+(ic.label||ic.icone_id)+'" do catálogo? Ele some da lista de todos os produtos.')) return;
+    post('/ft-cad/icone-del',{icone_id:ic.icone_id}).then(function(r){
+      if(!r||!r.ok) throw new Error('del');
+      var sel=ic._sel; state.icones=state.icones.filter(function(x){return x!==ic;}); renumIcones(); renderIcones(); if(sel) setDirty(true);
+      toast('Ícone excluído','ok');
+    }).catch(function(){ toast('Erro ao excluir o ícone','bad'); });
+  }
+
+  // ---- (i): de qual tabela e campo do ERP vem cada dado ----
+  var T_PROD='Produtos (Nekt: mssql_gaspar_dbo_produtos)';
+  var INFO={
+    nome:{l:[[T_PROD,'descricao']],o:'Sem o "#" e em maiúsculas.'},
+    comp:{l:[[T_PROD,'composicao']]},
+    larg:{l:[[T_PROD,'largramada']],o:'No ERP está em centímetros; a ficha mostra em metros.'},
+    gram:{l:[[T_PROD,'gramramada']]},
+    rend:{l:[[T_PROD,'rendimento']]},
+    sobre:{l:[[T_PROD,'observacoesgerais (Observações Gerais)']]},
+    ben:{l:[[T_PROD,'descricaocompacta1 (Desc. Compacta 1)']],o:'Itens separados por " - ".'},
+    sug:{l:[[T_PROD,'descricaoalternativa (Descrição Alternativa)']],o:'Itens separados por " - ".'},
+    pmed:{l:[[T_PROD,'pesopadrao']]},
+    barca:{l:[[T_PROD,'pesopadrao × qtdemultipla']],o:'Peso médio da peça vezes o múltiplo.'},
+    cart:{l:[['Produtos_Grade (Nekt: mssql_gaspar_dbo_produtos_grade)','codgrade, sequencia, ativo, codcolecao: cores do produto, só as ativas e em Coleção Atual (1), na ordem da sequência'],
+             ['GradeProdutos, o Cadastro de Cores (Nekt: mssql_gaspar_dbo_grade_produtos)','descricao, corrgb_r, corrgb_g, corrgb_b, codimagem: nome, RGB e código da figura'],
+             ['Imagens do Sistema (Nekt: mssql_gaspar_dbo_imagens_do_sistema)','imagem: a figura cadastrada na cor']],
+          vazio:'Nenhuma cor deste produto está ativa, em Coleção Atual (1) e com figura ou RGB no ERP. Por isso a cartela veio vazia.'}
+  };
+  function hidePop(){ var p=$('pop'); p.classList.add('hidden'); p._k=null; document.querySelectorAll('.inf.on').forEach(function(b){b.classList.remove('on');}); }
+  function showInfo(btn){
+    var k=btn.dataset.k, i=INFO[k], p=$('pop'); if(!i) return;
+    if(p._k===k && !p.classList.contains('hidden')){ hidePop(); return; }
+    hidePop();
+    var h=i.l.map(function(x){return '<div class="ln"><b>Tabela:</b> '+esc(x[0])+'<br><b>Campo:</b> '+esc(x[1])+'</div>';}).join('')+(i.o?'<div>'+esc(i.o)+'</div>':'');
+    var v=(k==='cart')?(state.nCores>0?(state.nCores+(state.nCores===1?' cor pronta':' cores prontas')):''):String(state.erpVal[k]||'');
+    if(k==='cart'&&state.nCores===null) h+='<div class="tem">Carregando as cores...</div>';
+    else if(v) h+='<div class="tem"><b>No ERP:</b> '+esc(v.length>160?v.slice(0,160)+'…':v)+'</div>';
+    else h+='<div class="vz">'+esc(i.vazio||'Sem informação no ERP para este produto. Por isso veio vazio.')+'</div>';
+    p.innerHTML=h; p._k=k; p.classList.remove('hidden'); btn.classList.add('on');
+    var r=btn.getBoundingClientRect(), w=p.offsetWidth, left=Math.max(12,Math.min(r.left,document.documentElement.clientWidth-w-12));
+    p.style.left=(left+window.scrollX)+'px'; p.style.top=(r.bottom+window.scrollY+6)+'px';
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest?e.target.closest('.inf'):null;
+    if(b){ e.preventDefault(); e.stopPropagation(); showInfo(b); return; }
+    if(!(e.target.closest&&e.target.closest('#pop'))) hidePop();
+  });
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape') hidePop(); });
+  function fmtSync(iso){ var d=new Date(iso); if(!iso||isNaN(d.getTime())) return ''; function z(n){return ('0'+n).slice(-2);} return z(d.getDate())+'/'+z(d.getMonth()+1)+' às '+z(d.getHours())+':'+z(d.getMinutes()); }
+
+  // ---- Atualizar do ERP: busca agora na Nekt só este produto e refaz a cópia dele ----
+  $('btnErp').addEventListener('click',function(){
+    if(!state.cod) return;
+    if(state.dirty && !window.confirm('Há alterações não salvas. Atualizar do ERP e perder o que não foi salvo?')) return;
+    var b=$('btnErp'), cod=state.cod; b.disabled=true; b.innerHTML='<span class="spin dk"></span> buscando no ERP';
+    function fim(){ b.disabled=false; b.textContent='↻ Atualizar do ERP'; }
+    get(API+'/ft-cad/refresh-produto?codproduto='+encodeURIComponent(cod))
+      .then(function(r){ fim(); if(!r||!r.ok) throw new Error('ref'); toast('Dados do ERP atualizados','ok'); if(state.cod===cod){ setDirty(false); openEditor(cod); } })
+      .catch(function(){ fim(); toast('Não consegui atualizar do ERP','bad'); });
+  });
+
   // ---- salvar / preview / PDF ----
+  // depois de salvar, já deixa o PDF pronto no servidor: o "Gerar PDF" abre na hora
+  function prepararPdf(){ if(!state.cod) return; try{ fetch(API+'/ficha?codproduto='+encodeURIComponent(state.cod),{mode:'no-cors'}).catch(function(){}); }catch(e){} }
   function saveAll(){
     if(!state.cod){toast('Carregue um produto','bad');return Promise.reject(new Error('sem produto'));}
     var btn=$('btnSaveAll'); btn.disabled=true; btn.innerHTML='<span class="spin"></span> salvando';
@@ -522,7 +603,7 @@
     function difLista(arr,erpL){var a=trimLista(arr);return igual(a,erpL)?[]:a;}
     var ficha={codproduto:state.cod,nome_exibicao:dif($('f_nome').value,e.nome),caracteristica_texto:state.ficha.caracteristica_texto||'',barca_override:dif($('f_barca').value,e.barca),hero_asset:state.ficha.hero_asset||'',sobre_texto:dif($('f_sobre').value,e.obs),beneficios_json:JSON.stringify(difLista(state.benef,e.ben)),sugestoes_json:JSON.stringify(difLista(state.sug,e.sug)),icones_json:JSON.stringify(selectedIconsOrdered().map(function(i){return {id:i.icone_id,label:i.label};}))};
     return post('/ft-cad/ficha',ficha)
-      .then(function(){fim();setDirty(false);$('edState').textContent='salvo ✓';toast('Salvo','ok');return true;})
+      .then(function(){fim();setDirty(false);$('edState').textContent='salvo ✓';toast('Salvo','ok');prepararPdf();return true;})
       .catch(function(){fim();toast('Erro ao salvar','bad');throw new Error('save');});
   }
   var PW=794, PH=1123;   // folha A4 em px (595,5pt x 842,25pt)
