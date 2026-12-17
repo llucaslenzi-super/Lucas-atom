@@ -66,13 +66,24 @@ with d as (
     from d join recepcao.sessao s on s.id = d.sessao_id
     left join atom_rec.contato c on c.contato_externo = s.contato_externo
 )
-select x.*, (select (p.responsaveis)[1] from recepcao.v_pasta p where p.pasta_id = (x.dados ->> 'pasta_id')::bigint) as responsavel_pasta
+select x.*, (select (p.responsaveis)[1] from recepcao.v_pasta p where p.pasta_id = (x.dados ->> 'pasta_id')::bigint) as responsavel_pasta,
+       -- Pastas de teste por advogado: as outras pastas ativas do cliente fictício (o da pasta_teste), pelo responsável.
+       (select coalesce(jsonb_object_agg(t.r, t.pid), '{}'::jsonb) from (
+          select lower(btrim((p.responsaveis)[1])) as r, min(p.pasta_id) as pid from recepcao.v_pasta p
+           where p.situacao_pasta = 'ATIVO' and coalesce(btrim((p.responsaveis)[1]), '') <> ''
+             and p.pasta_id <> (select (valor #>> '{}')::bigint from atom_rec.config where chave = 'pasta_teste')
+             and p.cliente_pessoa_id = (select q.cliente_pessoa_id from recepcao.v_pasta q
+                   where q.pasta_id = (select (valor #>> '{}')::bigint from atom_rec.config where chave = 'pasta_teste'))
+           group by 1) t) as pastas_teste
   from x order by x.id;"""
 
 PLANEJAR = r"""
 // ATOM · Despacho · Planejar (plano 08, E6). Um passo por registro e por ciclo: pessoa -> pasta (prospecção) -> tarefa;
 // documento: tarefa -> GED; pré-agendamento: tarefa de confirmação -> (link do advogado) -> compromisso.
-// Modo teste: tudo vai para a pasta do cliente fictício TESTE ASSISTENTE VIRTUAL e nada de pessoa ou pasta é criado.
+// Modo teste: tudo vai para o cliente fictício TESTE ASSISTENTE VIRTUAL e nada de pessoa ou pasta é criado. Se o
+// escritório abrir outras pastas ativas desse cliente, uma por advogado (responsável da pasta), a tarefa vai para a
+// pasta de teste do advogado que a receberia de verdade, em nome dele; sem pasta para ele, cai na pasta_teste com o
+// responsável padrão.
 const cfg = $('Enfileirar').first().json.cfg || {};
 const teste = cfg.despacho_modo !== 'real';
 const PASTA_TESTE = Number(cfg.pasta_teste) || null;
@@ -92,6 +103,8 @@ function diaUtil(d, pular) {
 // colidem.
 const iso = (d, id) => d.set({ hour: 8, minute: 0, second: 0, millisecond: 0 }).plus({ minutes: (Number(id) * 7) % 540 })
   .toISO({ suppressMilliseconds: true });
+// O agente usa o nome com tratamento ("Dr. Fulano"); o AutoJur, sem ("Fulano").
+const semTitulo = (n) => String(n || '').replace(/^\s*Dr(a)?\.?\s+/i, '').trim();
 function fone(t) {
   const s = String(t || '');
   return s.length >= 12 ? '+' + s.slice(0, 2) + ' (' + s.slice(2, 4) + ') ' + s.slice(4, s.length - 4) + '-' + s.slice(-4) : 'não informado';
@@ -145,17 +158,20 @@ function plano(r) {
     corpo.push('Motivo: ' + String(e.motivo || e.resumo || e.razao || JSON.stringify(e)).slice(0, 800));
   }
   if (!vinculo.pasta_id && cliente) vinculo = { pessoa_id: Number(r.pessoa_id) };
+  responsavel = semTitulo(responsavel) || PADRAO;
+  const pastaDoAdvogado = teste ? Number((r.pastas_teste || {})[responsavel.toLowerCase()]) || null : null;
   const pessoaCriada = r.pessoa_autojur || r.pessoa_do_contato;
   let passo = 'tarefa';
   if (r.origem === 'pre_agendamento' && !['pendente_confirmacao', 'confirmado'].includes(String(dd.situacao)) && r.situacao !== 'confirmado') passo = 'dispensar';
   else if (r.origem === 'documento' && r.tarefa_autojur) passo = 'ged';
-  else if (teste) vinculo = { pasta_id: PASTA_TESTE };
+  else if (teste) vinculo = { pasta_id: pastaDoAdvogado || PASTA_TESTE };
   else if (!vinculo.pasta_id && !vinculo.pessoa_id) {
     if (!pessoaCriada) passo = 'pessoa';
     else if (r.origem === 'triagem' && TIPO_PROSPECCAO && !r.pasta_autojur) passo = 'pasta';
     else vinculo = r.pasta_autojur ? { pasta_id: Number(String(r.pasta_autojur).split(':')[0]) } : { pessoa_id: Number(String(pessoaCriada).split(':')[0]) };
   }
-  const cab = (teste ? '[TESTE do agente de recepção — modo teste, destino real seria ' + responsavel + '] ' : '') +
+  const cab = (teste ? (pastaDoAdvogado ? '[TESTE do agente de recepção — pasta de teste de ' + responsavel + '] '
+    : '[TESTE do agente de recepção — modo teste, destino real seria ' + responsavel + '] ') : '') +
     '[Recepção Virtual · WhatsApp] ' + titulo + ' · Protocolo ' + proto;
   const conversa = (r.conversa || []).map((m) => m.de + ': ' + String(m.texto || '').replace(/\s+/g, ' ')).join('\n');
   const conteudo = [cab, 'Contato: ' + nome + ' · WhatsApp ' + fone(r.telefone) + ' · ' + (cliente ? 'cliente identificado' : 'novo contato'),
@@ -164,7 +180,7 @@ function plano(r) {
   // informações").
   const lote = 'rec-' + r.id + '-' + passo + '-' + hoje.toFormat('yyyyMMddHHmmss');
   const base = { despacho_id: r.id, origem: r.origem, registro_id: r.registro_id, protocolo: r.protocolo || '', passo, lote,
-    nova_situacao: nova, compromisso, responsavel: teste ? PADRAO : responsavel, tarefa_autojur: r.tarefa_autojur || '',
+    nova_situacao: nova, compromisso, responsavel: teste && !pastaDoAdvogado ? PADRAO : responsavel, tarefa_autojur: r.tarefa_autojur || '',
     conversa_externa: r.conversa_externa, midias: (dd.midias || []), tentativas: Number(r.tentativas) };
   if (passo === 'pessoa') {
     return { ...base, url: '""" + AUTOJUR + r"""/importador/pessoa', corpo: { tipo: 'FISICA', nome: String(nomeTriagem || nome).slice(0, 150),

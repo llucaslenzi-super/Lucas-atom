@@ -843,13 +843,14 @@ def auditoria(ids):
 # --------------------------------------------------------------------------------------------------------------------
 def operacao(ids):
     w = WF('ATOM · REC · Operação', '## ATOM · REC · Operação\n\nWebhook com segredo (x-atom-token). Só ações fixas, '
-           'parametrizadas: acao=liberar (telefone, rotulo), bloquear (telefone), alertas (telefone), agente (ligado). '
+           'parametrizadas: acao=liberar (telefone, rotulo), bloquear (telefone), alertas (telefone), agente (ligado), '
+           'cadencia (retomada, lembrete: liga ou desliga cada um). '
            'Devolve a contagem do que mudou, sem telefone. Gerado por hsadv/n8n/atom/montar_rec.py.')
     w.no('Pedido', 'n8n-nodes-base.webhook', 2, {'httpMethod': 'POST', 'path': 'atom-rec-operacao',
                                                  'authentication': 'headerAuth', 'responseMode': 'lastNode',
                                                  'options': {}}, cred=CRED_AUD,
          webhookId='e6f4a5b7-9d0e-4f1a-8b32-4d5e6f708192')
-    w.no('Ação', 'n8n-nodes-base.switch', 3.2, rotas('$json.body.acao', ['liberar', 'bloquear', 'alertas', 'agente']))
+    w.no('Ação', 'n8n-nodes-base.switch', 3.2, rotas('$json.body.acao', ['liberar', 'bloquear', 'alertas', 'agente', 'cadencia']))
     xr = w.x
     w.no('Liberar', 'n8n-nodes-base.postgres', 2.6, sql("""
 with u as (
@@ -878,8 +879,17 @@ with u as (
   returning valor
 )
 select (select valor from u) as agente_ligado;""", "[ $json.body.ligado === true ]"), cred=CRED_PG, pos=[xr + 240, 240])
+    w.no('Cadência', 'n8n-nodes-base.postgres', 2.6, sql("""
+with u as (
+  update atom_rec.config
+     set valor = to_jsonb(case chave when 'retomada_ligada' then $1::boolean else $2::boolean end), atualizado_em = now()
+   where chave in ('retomada_ligada', 'lembrete_ligado')
+  returning chave, valor
+)
+select (select jsonb_object_agg(chave, valor) from u) as cadencia;""",
+        "[ $json.body.retomada === true, $json.body.lembrete === true ]"), cred=CRED_PG, pos=[xr + 240, 400])
     w.cadeia('Pedido', 'Ação')
-    for i, n in enumerate(['Liberar', 'Bloquear', 'Alertas', 'Agente']):
+    for i, n in enumerate(['Liberar', 'Bloquear', 'Alertas', 'Agente', 'Cadência']):
         w.liga('Ação', n, i)
     return w.json(ajustes(ids, 60))
 

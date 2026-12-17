@@ -50,6 +50,13 @@ Garantias:
 
 **Pedido:** aval para aplicar. A carga das datas vem depois, numa execução que não deixa os dados gravados no workflow, com relatório só de números.
 
+**Situação em 17/12/2026:** o Lucas decidiu seguir com a planilha do escritório primeiro e, depois, o campo vindo do AutoJur.
+- Conferido antes: a `recepcao.v_pessoa_interna` em produção é idêntica à da migração 0006 (mesma impressão digital `2e8e62c8…` em 14/12 e em 17/12), então a 0004 não sobrescreve nenhuma mudança sua.
+- Ensaiado de novo no banco local: aplicar, repetir, desfazer e reaplicar.
+- A carga está pronta: `hsadv/db/atom_rec/carga_nascimento.sql` (SQL fixo, dados só por parâmetro) e `hsadv/n8n/atom/carga_nascimento.py`. Casa pelo código da pessoa ou pelo CPF, confere o primeiro nome e devolve só contagens e números de linha.
+- Para o teste da verificação de identidade, o cliente fictício recebe uma data inventada (`carga_nascimento_ficticio.sql`).
+- A aplicação no banco de produção aguarda a liberação do Lucas na sessão. Quando o AutoJur passar a enviar a data, a do espelho prevalece sozinha.
+
 ## 3. `midias_recebidas` no Núcleo
 
 > **Feito pela ATOM em 14/12/2026** (caminho B, autorizado pelo Lucas). O script `hsadv/n8n/atom/nucleo_patch.py` aplica no Núcleo ao vivo só os trechos abaixo, cada um com a marca `ATOM 08c`, depois de guardar o JSON anterior em `hsadv/n8n/backup-nucleo/` (versão `31720539-…`, de 27/11/2026). No Núcleo há também a nota "Nota ATOM 08c" com a lista.
@@ -181,6 +188,8 @@ Os dois ficam em `atom_rec.config` e **nascem desligados**:
 
 **Pedido:** aval para ligar, e o texto de cada um.
 
+**Situação em 17/12/2026:** ligados pelo Lucas, para os testes (`acao=cadencia` na Operação; a mudança fica no registro). Enquanto `somente_liberados` estiver ligado, só o número de teste da ATOM recebe. Os textos continuam provisórios, à espera dos seus.
+
 ## 9. Regras do despacho ao AutoJur (para conferir antes do modo `real`)
 
 Hoje o despacho roda em **modo teste**: tudo vai para a pasta do cliente fictício TESTE ASSISTENTE VIRTUAL (pasta 9068), com o prefixo `[TESTE …]` no conteúdo, e nada de pessoa ou pasta é criado.
@@ -204,6 +213,14 @@ Regras comuns a todas as tarefas:
 - `migracao_id = rec-<origem>-<id>`, sem duplicar.
 
 **Pedido:** conferir os nomes de evento e os responsáveis. A troca para `real` é um único valor em `atom_rec.config`.
+
+**Pastas de teste por advogado (17/12/2026, pedido do Lucas).** Antes do modo `real`, o teste passa pelas pessoas de verdade:
+- o escritório abre, no cliente fictício TESTE ASSISTENTE VIRTUAL, uma pasta ativa para cada advogado, com ele como responsável;
+- no modo teste, a tarefa vai para a pasta de teste do advogado que a receberia de verdade, **em nome dele**, com o prefixo `[TESTE … pasta de teste de <nome>]`;
+- quem não tiver pasta de teste continua como hoje: pasta 9068, com a Cristiane Schramm;
+- o despacho acha as pastas sozinho, pelo espelho (pastas ativas do mesmo cliente da pasta 9068); não há lista a manter.
+
+Correção feita junto: o pré-agendamento guarda o advogado com o tratamento ("Dr. Fábio Schramm") e o AutoJur usa o nome sem ele. O despacho agora tira o "Dr."/"Dra." antes de criar a tarefa; sem isso, o modo `real` teria a tarefa recusada.
 
 ## 10. Retenção nas tabelas de `recepcao` (LGPD)
 

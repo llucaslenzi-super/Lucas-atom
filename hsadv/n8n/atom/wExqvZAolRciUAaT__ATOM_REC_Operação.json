@@ -11,12 +11,12 @@
     -360
    ],
    "parameters": {
-    "content": "## ATOM · REC · Operação\n\nWebhook com segredo (x-atom-token). Só ações fixas, parametrizadas: acao=liberar (telefone, rotulo), bloquear (telefone), alertas (telefone), agente (ligado). Devolve a contagem do que mudou, sem telefone. Gerado por hsadv/n8n/atom/montar_rec.py.",
+    "content": "## ATOM · REC · Operação\n\nWebhook com segredo (x-atom-token). Só ações fixas, parametrizadas: acao=liberar (telefone, rotulo), bloquear (telefone), alertas (telefone), agente (ligado), cadencia (retomada, lembrete: liga ou desliga cada um). Devolve a contagem do que mudou, sem telefone. Gerado por hsadv/n8n/atom/montar_rec.py.",
     "height": 260,
     "width": 520,
     "color": 5
    },
-   "id": "2bb2f5d9-69c4-429c-98e9-c2ad9218dc6a"
+   "id": "c9ffa583-d63d-4340-a5c0-0b40dd13ac16"
   },
   {
    "name": "Pedido",
@@ -40,7 +40,7 @@
      "name": "ATOM · REC · Auditoria · Token"
     }
    },
-   "id": "835fe6b2-95f0-4aad-a66f-4893d693d77e"
+   "id": "5d477301-2c29-4e5f-abf4-87b3bdc640d3"
   },
   {
    "name": "Ação",
@@ -52,10 +52,10 @@
    ],
    "parameters": {
     "mode": "expression",
-    "numberOutputs": 5,
-    "output": "={{ ((i) => (i < 0 ? 4 : i))([\"liberar\", \"bloquear\", \"alertas\", \"agente\"].indexOf($json.body.acao)) }}"
+    "numberOutputs": 6,
+    "output": "={{ ((i) => (i < 0 ? 5 : i))([\"liberar\", \"bloquear\", \"alertas\", \"agente\", \"cadencia\"].indexOf($json.body.acao)) }}"
    },
-   "id": "8fa9d114-3b32-4c4f-9737-37c8b0b50f54"
+   "id": "6e9254b0-0bae-41b6-9170-73ad41616599"
   },
   {
    "name": "Liberar",
@@ -79,7 +79,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "0ebf8ef7-c124-4352-8239-680f982bc989"
+   "id": "7113f410-526e-485a-9780-caa8118acf40"
   },
   {
    "name": "Bloquear",
@@ -103,7 +103,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "c9d143d5-f666-4542-91b7-0f66e6adc2d1"
+   "id": "590fedc2-5db8-4ca3-92e7-e5f407e23518"
   },
   {
    "name": "Alertas",
@@ -127,7 +127,7 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "74cec8b1-0a38-4b3b-aba3-4c70ab109905"
+   "id": "ca4d3168-99ae-40d5-bdd0-b41e2bb18962"
   },
   {
    "name": "Agente",
@@ -151,7 +151,31 @@
      "name": "Postgres - Agente de Recepção"
     }
    },
-   "id": "c24c632c-2a07-4a00-af68-43e67932202c"
+   "id": "d6cce266-a546-46a9-8cb6-5334c5aca57b"
+  },
+  {
+   "name": "Cadência",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    720,
+    400
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with u as (\n  update atom_rec.config\n     set valor = to_jsonb(case chave when 'retomada_ligada' then $1::boolean else $2::boolean end), atualizado_em = now()\n   where chave in ('retomada_ligada', 'lembrete_ligado')\n  returning chave, valor\n)\nselect (select jsonb_object_agg(chave, valor) from u) as cadencia;",
+    "options": {
+     "connectionTimeout": 20,
+     "queryReplacement": "={{ [ $json.body.retomada === true, $json.body.lembrete === true ] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "LndNofFMfXGWchc1",
+     "name": "Postgres - Agente de Recepção"
+    }
+   },
+   "id": "15e23de9-5e33-4098-b1f1-6379e2567926"
   }
  ],
  "connections": {
@@ -192,6 +216,13 @@
     [
      {
       "node": "Agente",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Cadência",
       "type": "main",
       "index": 0
      }
