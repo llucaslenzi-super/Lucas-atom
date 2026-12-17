@@ -55,7 +55,9 @@ Garantias:
 - Ensaiado de novo no banco local: aplicar, repetir, desfazer e reaplicar.
 - A carga está pronta: `hsadv/db/atom_rec/carga_nascimento.sql` (SQL fixo, dados só por parâmetro) e `hsadv/n8n/atom/carga_nascimento.py`. Casa pelo código da pessoa ou pelo CPF, confere o primeiro nome e devolve só contagens e números de linha.
 - Para o teste da verificação de identidade, o cliente fictício recebe uma data inventada (`carga_nascimento_ficticio.sql`).
-- A aplicação no banco de produção aguarda a liberação do Lucas na sessão. Quando o AutoJur passar a enviar a data, a do espelho prevalece sozinha.
+- **Aplicada em 17/12/2026**, com a liberação do Lucas. Conferência: tabela criada, a visão usa a complementar, nenhum papel do agente lê a tabela nem a `v_pessoa_interna`, 6.187 pessoas na visão. Impressão digital antes e depois: só `recepcao :: visao v_pessoa_interna` mudou (`db/atom_rec/evidencias/20261217_*`).
+- O cliente fictício recebeu a data inventada 15/01/1990. Ele **não tem CPF** no AutoJur, e por isso a função ainda devolve `dados_insuficientes`: o teste da verificação precisa de um CPF no cadastro dele.
+- Quando o AutoJur passar a enviar a data, a do espelho prevalece sozinha. Para voltar atrás: `0004_desfazer.sql`.
 
 ## 3. `midias_recebidas` no Núcleo
 
