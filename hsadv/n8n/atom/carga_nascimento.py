@@ -30,6 +30,7 @@ SQL = os.path.join(AQUI, '..', '..', 'db', 'atom_rec', 'carga_nascimento.sql')
 PASSO = 'carga_nascimento'
 NO = 'Carga nascimento'
 SEM_GUARDAR = {'saveDataSuccessExecution': 'none', 'saveDataErrorExecution': 'none', 'saveManualExecutions': False}
+PADRAO_GUARDAR = {'saveDataSuccessExecution': 'all', 'saveDataErrorExecution': 'all', 'saveManualExecutions': True}
 CABECALHOS = {
     'pessoa_id': ('codigo', 'cod', 'codigoautojur', 'codigodapessoa', 'codpessoa', 'pessoaid', 'id', 'codigopessoa'),
     'cpf': ('cpf', 'cpfcnpj', 'documento'),
@@ -90,22 +91,28 @@ def ler(arquivo):
         i = col[campo]
         return r[i] if i is not None and i < len(r) and r[i] is not None else ''
 
-    saida, sem_data, sem_chave = [], [], []
+    saida, sem_data, data_ruim, sem_chave = [], 0, [], []
     for n, r in enumerate(linhas[1:], start=2):
         if not any(str(c or '').strip() for c in r):
             continue
         cod = digitos(cel(r, 'pessoa_id'))
         cpf = digitos(cel(r, 'cpf'))
         cpf = cpf.zfill(11) if 9 <= len(cpf) <= 11 else cpf
-        d = data_iso(cel(r, 'data'))
+        bruta = cel(r, 'data')
+        if str(bruta).strip() == '':
+            sem_data += 1          # pessoa sem data na planilha: não vai ao banco
+            continue
+        d = data_iso(bruta)
         if not d:
-            sem_data.append(n)
+            data_ruim.append(n)
+            continue
         if not cod and len(cpf) != 11:
             sem_chave.append(n)
+            continue
         saida.append({'linha': n, 'pessoa_id': cod, 'cpf': cpf, 'nome': str(cel(r, 'nome')).strip()[:150], 'data': d})
-    return saida, {'linhas': len(saida), 'com_codigo': sum(1 for x in saida if x['pessoa_id']),
-                   'so_cpf': sum(1 for x in saida if not x['pessoa_id'] and len(x['cpf']) == 11),
-                   'linhas_sem_data_valida': sem_data, 'linhas_sem_codigo_nem_cpf': sem_chave}
+    return saida, {'linhas_com_data': len(saida), 'com_codigo': sum(1 for x in saida if x['pessoa_id']),
+                   'so_cpf': sum(1 for x in saida if not x['pessoa_id']), 'pessoas_sem_data_na_planilha': sem_data,
+                   'linhas_com_data_invalida': data_ruim, 'linhas_sem_codigo_nem_cpf': sem_chave}
 
 
 def preparar_runner():
@@ -140,10 +147,8 @@ def fechar_runner(antes):
             n['disabled'] = True
     cfg = w.setdefault('settings', {})
     for k in SEM_GUARDAR:
-        if k in antes:
-            cfg[k] = antes[k]
-        else:
-            cfg.pop(k, None)
+        # A API mantém o valor antigo quando a chave some do pedido; por isso volta ao padrão de forma explícita.
+        cfg[k] = antes.get(k, PADRAO_GUARDAR[k])
     bp.put(w)
 
 
